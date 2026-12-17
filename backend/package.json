@@ -1,0 +1,23 @@
+{
+  "name": "travelmate-ai-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20.19.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test tests/*.test.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^3.9.0",
+    "@supabase/supabase-js": "^2.120.1",
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^4.22.3",
+    "express-rate-limit": "^8.7.6",
+    "helmet": "^9.0.0"
+  }
+}

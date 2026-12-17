@@ -1,0 +1,38 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --tm-surface: #181C20;
+    --tm-surface-card: #242A30;
+    --tm-surface-secondary: #30383D;
+    --tm-accent: #79B8A1;
+    --tm-on-accent: #181C20;
+    --tm-accent-container: #213531;
+    --tm-warning: #E3B36B;
+    --tm-warning-container: #332A1E;
+    --tm-on-surface: #E8E6E1;
+    --tm-on-surface-variant: #A0A8AE;
+    --tm-outline: #454E54;
+    --tm-outline-variant: #353D43;
+    color-scheme: dark;
+  }
+
+  html {
+    scroll-behavior: smooth;
+    background-color: var(--tm-surface);
+    color: var(--tm-on-surface);
+  }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    background-color: var(--tm-surface);
+    color: var(--tm-on-surface);
+  }
+
+  input[type='range'] {
+    accent-color: var(--tm-accent);
+  }
+}

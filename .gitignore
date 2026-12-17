@@ -1,0 +1,24 @@
+# Environment files
+.env
+.env.*
+!.env.example
+
+# Dependencies & build outputs
+node_modules/
+frontend/dist/
+.vercel/
+*.log
+
+# Local backups & OS files
+*.bak
+*.backup
+*.tmp
+*~
+.DS_Store
+Thumbs.db
+
+# Local phase backups
+**/phase*-backup-*/
+
+# Local design references
+/design-references/
