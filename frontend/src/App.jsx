@@ -1,4 +1,4 @@
-import { Suspense, lazy } from 'react'
+﻿import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { AuthProvider } from './context/AuthContext'
@@ -72,6 +72,8 @@ export function App() {
       <Suspense fallback={<RouteLoadingFallback />}>
         <Routes>
           <Route path="/" element={<HomePage />} />
+          <Route path="/workspace" element={<HomePage section="workspace" />} />
+          <Route path="/how-it-works" element={<HomePage section="how-it-works" />} />
           <Route path="/explore" element={<ExploreDestinationsPage />} />
           <Route
             path="/explore/:destinationSlug"
@@ -106,3 +108,4 @@ export function App() {
 }
 
 export default App
+

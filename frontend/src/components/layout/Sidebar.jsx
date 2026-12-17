@@ -1,4 +1,4 @@
-import { useState } from 'react'
+﻿import { useState } from 'react'
 import { NavLink, Link } from 'react-router-dom'
 import {
   Compass,
@@ -60,7 +60,7 @@ export function Sidebar() {
 
         <nav
           aria-label="Workspace"
-          className="flex flex-row lg:flex-col items-center lg:items-stretch gap-1.5 overflow-x-auto"
+          className="hidden lg:flex lg:flex-col items-stretch gap-1.5"
         >
           {WORKSPACE_NAV.map((item) => {
             const Icon = item.icon
@@ -92,7 +92,7 @@ export function Sidebar() {
       </div>
 
       {/* Authenticated user summary + logout or guest sign-in prompt */}
-      <div className="hidden lg:flex flex-col gap-1.5 m-3">
+      <div className="flex flex-wrap flex-row lg:flex-col gap-1.5 m-3">
         {isAuthenticated ? (
           <>
             <Link
@@ -149,6 +149,12 @@ export function Sidebar() {
           </Link>
         )}
       </div>
-    </aside>
+    <div className="lg:hidden flex gap-3 px-4 pb-3 text-sm text-dark-accent">
+  <Link to="/itinerary">Itinerary</Link>
+  <Link to="/budget">Smart Budget</Link>
+</div>
+</aside>
   )
 }
+
+

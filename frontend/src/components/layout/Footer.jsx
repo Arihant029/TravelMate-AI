@@ -1,10 +1,12 @@
-import { Link, useLocation } from 'react-router-dom'
+﻿import { Link, useLocation } from 'react-router-dom'
 
 const FOOTER_LINKS = [
-  { label: 'Home', href: '#top', to: '/' },
-  { label: 'Explore', href: '#destinations', to: '/explore' },
+  { label: 'How It Works', to: '/how-it-works' },
+  { label: 'Workspace Preview', to: '/workspace' },
+  { label: 'Home', to: '/' },
+  { label: 'Explore', to: '/explore' },
   { label: 'AI Planner', to: '/planner' },
-  { label: 'My Trips', href: '#how-it-works', to: '/my-trips' },
+  { label: 'My Trips', to: '/my-trips' },
 ]
 
 /**
@@ -56,3 +58,5 @@ export function Footer() {
     </footer>
   )
 }
+
+

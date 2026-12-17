@@ -1,14 +1,16 @@
+﻿import { useNavigate } from 'react-router-dom'
 import { useRef, useState } from 'react'
 import { MarketingLayout } from '../components/layout/MarketingLayout'
 import { HeroSection } from '../components/home/HeroSection'
-import { DestinationsBento } from '../components/home/DestinationsBento'
+
 import { AssistantPreview } from '../components/home/AssistantPreview'
 import { HowItWorksSection } from '../components/home/HowItWorksSection'
 
 /**
  * Primary Cinematic Dark homepage matching the exported Stitch design.
  */
-export function HomePage() {
+export function HomePage({ section = 'home' }) {
+  const navigate = useNavigate()
   const [prompt, setPrompt] = useState('')
   const [selectedDestinationId, setSelectedDestinationId] = useState('')
   const heroInputRef = useRef(null)
@@ -20,28 +22,23 @@ export function HomePage() {
     }, 250)
   }
 
-  const handleSelectDestination = (destinationPrompt, destinationId = '') => {
-    setPrompt(destinationPrompt)
-    setSelectedDestinationId(destinationId)
-    focusHeroPrompt()
-  }
-
   const handlePromptChange = (nextPrompt, destinationId = '') => {
     setPrompt(nextPrompt)
     setSelectedDestinationId(destinationId)
   }
 
   return (
-    <MarketingLayout onGetStarted={focusHeroPrompt}>
-      <HeroSection
+    <MarketingLayout onGetStarted={() => section === "home" ? focusHeroPrompt() : navigate("/planner")}>
+      {section === 'home' && <HeroSection
         inputRef={heroInputRef}
         prompt={prompt}
         selectedDestinationId={selectedDestinationId}
         onPromptChange={handlePromptChange}
-      />
-      <DestinationsBento onSelectDestination={handleSelectDestination} />
-      <AssistantPreview />
-      <HowItWorksSection onStartPlanning={focusHeroPrompt} />
+      />}
+      
+      {section === "workspace" && <AssistantPreview />}
+      {section === "how-it-works" && <HowItWorksSection onStartPlanning={() => navigate("/planner")} />}
     </MarketingLayout>
   )
 }
+
