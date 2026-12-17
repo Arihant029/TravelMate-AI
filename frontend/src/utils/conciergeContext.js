@@ -1,4 +1,4 @@
-import {
+﻿import {
   computeBudgetIntelligence,
   normalizeExpenseCategory,
 } from './budgetIntelligence.js'
@@ -470,9 +470,16 @@ export function applyItineraryProposal({
   const budgetStatus =
     estimatedTotalINR <= targetBudget ? 'within_budget' : 'over_budget'
 
+  const updatedHighlights = [...new Set(
+    updatedDays.flatMap(day =>
+      VALID_SLOTS.map(slot => day[slot]?.attraction?.trim()).filter(Boolean)
+    )
+  )].slice(0, 8)
+
   const updatedItinerary = {
     ...itinerary,
     days: updatedDays,
+    highlights: updatedHighlights,
     budgetBreakdown: updatedBreakdown,
     estimatedTotalINR,
     budgetDifferenceINR,
@@ -496,3 +503,4 @@ export function applyItineraryProposal({
     updatedSession,
   }
 }
+

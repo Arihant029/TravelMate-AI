@@ -34,7 +34,7 @@ export function Navbar({ onGetStarted }) {
 
   return (
     <header className="fixed top-4 inset-x-0 z-50 px-4 sm:px-8 xl:px-14 pointer-events-none">
-      <div className="max-w-[1600px] mx-auto pointer-events-auto rounded-full bg-dark-surface-card/85 backdrop-blur-xl border border-dark-outline-variant shadow-lg px-4 sm:px-6 h-16 flex items-center justify-between gap-gutter-md">
+      <div className="max-w-[1600px] mx-auto pointer-events-auto rounded-full bg-dark-surface-card/85 backdrop-blur-xl border border-dark-outline-variant shadow-lg px-4 sm:px-6 h-16 flex items-center justify-between gap-2 sm:gap-gutter-md">
         <Link
           to="/"
           onClick={(e) => {
@@ -75,7 +75,7 @@ export function Navbar({ onGetStarted }) {
                 <span className="w-6 h-6 rounded-full bg-dark-accent-container text-dark-accent font-label text-label-sm flex items-center justify-center">
                   {initials}
                 </span>
-                <span className="font-label text-label-md max-w-[130px] truncate">
+                <span className="hidden sm:inline font-label text-label-md max-w-[130px] truncate">
                   {displayName}
                 </span>
               </Link>
@@ -86,7 +86,7 @@ export function Navbar({ onGetStarted }) {
                 className="inline-flex items-center gap-1.5 px-3 py-2 rounded-full font-label text-label-md text-dark-on-surface-variant hover:text-dark-on-surface hover:bg-dark-surface-secondary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-dark-accent"
               >
                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
-                Logout
+                <span className="hidden sm:inline">Logout</span>
               </button>
             </div>
           ) : (
@@ -100,7 +100,7 @@ export function Navbar({ onGetStarted }) {
           <Button
             variant="primary"
             onClick={onGetStarted}
-            className="px-4 sm:px-5 py-2 sm:py-2.5"
+            className="hidden sm:inline-flex px-4 sm:px-5 py-2 sm:py-2.5"
           >
             Get Started
           </Button>
@@ -111,5 +111,6 @@ export function Navbar({ onGetStarted }) {
       </header>
   )
 }
+
 
 

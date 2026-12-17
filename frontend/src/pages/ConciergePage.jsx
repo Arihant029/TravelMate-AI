@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+﻿import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle,
@@ -116,6 +116,7 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
   const requestSeqRef = useRef(0)
   const appliedProposalIdsRef = useRef(new Set())
   const messagesEndRef = useRef(null)
+  const chatAreaRef = useRef(null)
 
   useEffect(() => {
     if (!isAuthenticated) return
@@ -159,7 +160,8 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
   }, [accountKey, messages])
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
+    const area = chatAreaRef.current
+    if (area) area.scrollTo({ top: area.scrollHeight, behavior: 'smooth' })
   }, [messages, isSending])
 
   useEffect(() => {
@@ -373,7 +375,7 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
   }
 
   return (
-    <div className="max-w-4xl mx-auto flex flex-col gap-4 min-h-[460px] lg:h-[calc(100vh-7rem)]">
+    <div className="max-w-4xl mx-auto flex flex-col gap-4 min-h-[460px] lg:h-[calc(100dvh-7rem)]">
       {/* Header */}
       <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-dark-outline-variant shrink-0">
         <div className="space-y-1">
@@ -461,9 +463,10 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
 
       {/* Chat Messages Area */}
       <div
+        ref={chatAreaRef}
         role="log"
         aria-live="polite"
-        className="flex-1 overflow-y-auto rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 space-y-3"
+        className="flex-1 min-h-[240px] max-h-[55dvh] lg:min-h-0 lg:max-h-none overflow-y-auto overscroll-contain [scrollbar-width:thin] rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 space-y-3"
       >
         {messages.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-center max-w-md mx-auto gap-3 py-8">
@@ -487,7 +490,7 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
                 className={`flex ${isUser ? 'justify-end' : 'justify-start'}`}
               >
                 <div
-                  className={`max-w-[85%] sm:max-w-[75%] rounded-lg px-4 py-3 border ${
+                  className={`min-w-0 max-w-[95%] sm:max-w-[75%] break-words rounded-lg px-3 sm:px-4 py-3 border ${
                     isUser
                       ? 'bg-dark-accent-container/60 border-dark-accent/40 text-dark-on-surface'
                       : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface'
@@ -523,13 +526,13 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
                               ? `Applied & saved to your trip (Day ${msg.proposal.dayNumber} · ${msg.proposal.slot})`
                               : `Applied to local itinerary (Day ${msg.proposal.dayNumber} · ${msg.proposal.slot})`}
                           </span>
-                          <Link
+                          {hasActiveItinerary && msg.proposal.tripKey === activeTripKey && msg.proposal.accountKey === accountKey && <Link
                             to="/itinerary"
                             className="px-3 py-1 rounded-full bg-dark-accent text-dark-on-accent hover:bg-dark-on-surface transition-colors font-label text-label-sm inline-flex items-center gap-1"
                           >
                             View Updated Itinerary
                             <ArrowRight className="w-3.5 h-3.5" aria-hidden="true" />
-                          </Link>
+                          </Link>}
                         </div>
                       )
                     }
@@ -744,7 +747,7 @@ function ConciergeWorkspace({ accountKey, isAuthenticated }) {
           onKeyDown={handleKeyDown}
           placeholder="Ask your travel question… (Enter to send, Shift+Enter for new line)"
           aria-label="Message AI Travel Concierge"
-          className="flex-1 resize-none bg-transparent px-2 py-1.5 text-dark-on-surface placeholder:text-dark-on-surface-variant/60 focus:outline-none font-body text-body-md"
+          className="flex-1 min-w-0 resize-none bg-transparent px-2 py-1.5 text-dark-on-surface placeholder:text-dark-on-surface-variant/60 focus:outline-none font-body text-body-md"
         />
         <button
           type="submit"
@@ -790,3 +793,5 @@ export function ConciergePage() {
     </WorkspaceLayout>
   )
 }
+
+

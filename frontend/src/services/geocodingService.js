@@ -1,4 +1,4 @@
-/**
+﻿/**
  * Reusable destination & activity geocoding service.
  * - Destination geocoding: Open-Meteo Geocoding API with strict country/name
  *   matching, regional representative-city resolution, and policy-compliant
@@ -9,7 +9,7 @@
  */
 
 const DEST_CACHE_PREFIX = 'tm_geo_dest_v2:'
-const POI_CACHE_PREFIX = 'tm_geo_poi_v4:'
+const POI_CACHE_PREFIX = 'tm_geo_poi_v5:'
 
 const destMemoryCache = new Map()
 const poiMemoryCache = new Map()
@@ -282,7 +282,7 @@ async function waitNominatimRateLimit(signal) {
     await new Promise((resolve) => {
       const t = setTimeout(resolve, 1100 - elapsed)
       if (signal) {
-        signal.addEventListener('abort', () => clearTimeout(t), { once: true })
+        signal.addEventListener('abort', () => { clearTimeout(t); resolve() }, { once: true })
       }
     })
   }
@@ -659,7 +659,7 @@ export async function geocodeActivityLocation(
   { signal, maxDistanceKm = 80, forceRefresh = false } = {},
 ) {
   const cleanPlace = String(placeName || '').trim()
-  if (!cleanPlace || !destinationContext?.latitude) {
+  if (!cleanPlace || !Number.isFinite(destinationContext?.latitude) || !Number.isFinite(destinationContext?.longitude)) {
     return { status: 'unresolved', query: cleanPlace }
   }
 
@@ -671,12 +671,17 @@ export async function geocodeActivityLocation(
 
   const queries = buildActivitySearchQueries(cleanPlace, destinationContext)
 
+  const countryCode = String(destinationContext?.countryCode || '').toLowerCase()
+  const countryFilter = /^[a-z]{2}$/.test(countryCode)
+    ? `&countrycodes=${countryCode}`
+    : ''
+
   for (const fullQuery of queries) {
     await waitNominatimRateLimit(signal)
 
     const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(
       fullQuery,
-    )}&limit=3`
+    )}&limit=3${countryFilter}`
 
     const res = await fetch(url, {
       signal,
@@ -722,3 +727,4 @@ export async function geocodeActivityLocation(
   writeCache(POI_CACHE_PREFIX, cacheKey, unresolved, poiMemoryCache)
   return unresolved
 }
+
