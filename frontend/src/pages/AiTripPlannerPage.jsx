@@ -1,9 +1,8 @@
-import { useEffect, useRef, useState } from 'react'
+﻿import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 
 import { WorkspaceLayout } from '../components/layout/WorkspaceLayout'
-import { ConciergeBriefCard } from '../components/planner/ConciergeBriefCard'
 import { TripParametersForm } from '../components/planner/TripParametersForm'
 import { DestinationPreviewCard } from '../components/planner/DestinationPreviewCard'
 
@@ -36,8 +35,18 @@ import { useDestinationMedia } from '../hooks/useDestinationMedia'
 import { useDestinationIntelligence } from '../hooks/useDestinationIntelligence'
 import { WeatherSummaryCard } from '../components/weather/WeatherSummaryCard'
 import { useAuth } from '../hooks/useAuth'
+import { geocodeDestination } from '../services/geocodingService'
 import { fetchProfile } from '../services/profileService'
 import { generateTripItinerary } from '../services/tripApiService'
+import { computeLivePlannerBudget } from '../utils/liveBudgetEstimator'
+import {
+  buildTransportRouteKey,
+  estimateRouteDistanceKm,
+} from '../utils/transportOptions'
+import {
+  buildDestinationChoiceKey,
+  buildInterestsFromExploreFood,
+} from '../utils/exploreFoodOptions'
 
 function buildInitialState(navState, currentUserId = '') {
   const incomingPrompt = navState?.prompt?.trim() || ''
@@ -58,11 +67,27 @@ function buildInitialState(navState, currentUserId = '') {
           ? saved.form.endDate
           : addDaysISO(safeStart, 3)
 
+      const restoredRouteKey = buildTransportRouteKey(
+        saved.form.departure,
+        saved.form.destination,
+      )
+      const validSelectedTransport =
+        saved.form.selectedTransportOption?.routeKey === restoredRouteKey
+          ? saved.form.selectedTransportOption
+          : null
+      const restoredDestKey = buildDestinationChoiceKey(saved.form.destination)
+      const validExploreChoices =
+        saved.form.selectedExploreChoices?.destinationKey === restoredDestKey
+          ? saved.form.selectedExploreChoices
+          : null
+
       return {
         activePresetId: saved.activePresetId || '',
         prompt: saved.prompt || buildPromptFromParams(saved.form),
         form: {
           ...saved.form,
+          selectedTransportOption: validSelectedTransport,
+          selectedExploreChoices: validExploreChoices,
           startDate: safeStart,
           endDate: safeEnd,
         },
@@ -116,6 +141,7 @@ function buildInitialState(navState, currentUserId = '') {
     endDate,
     travellers: parsed.travellers || 2,
     budget: parsed.budget || defaults.budget,
+    originalTargetBudget: parsed.budget || defaults.budget,
     interests: [...defaults.interests],
     accommodation: defaults.accommodation,
     transport: defaults.transport,
@@ -143,7 +169,6 @@ function buildInitialState(navState, currentUserId = '') {
 function AiTripPlannerWorkspace({ initial }) {
   const navigate = useNavigate()
   const { user, loading: authLoading, isAuthenticated } = useAuth()
-  const [step, setStep] = useState(1)
   const [activePresetId, setActivePresetId] = useState(initial.activePresetId)
   const [prompt, setPrompt] = useState(initial.prompt)
   const [form, setForm] = useState(initial.form)
@@ -156,7 +181,6 @@ function AiTripPlannerWorkspace({ initial }) {
       initial.profileContext?.travelStyle || initial.profileContext?.travelPace,
     ),
   )
-  const [conciergeReply, setConciergeReply] = useState(initial.conciergeReply)
   const [errors, setErrors] = useState({})
 
   const [isGenerating, setIsGenerating] = useState(false)
@@ -207,6 +231,7 @@ function AiTripPlannerWorkspace({ initial }) {
           !touched.has('budget')
         ) {
           next.budget = Number(data.preferred_budget)
+          next.originalTargetBudget = Number(data.preferred_budget)
           appliedAny = true
         }
 
@@ -304,8 +329,62 @@ function AiTripPlannerWorkspace({ initial }) {
 
   const preview = useDestinationMedia(form.destination, activePresetId)
   const intel = useDestinationIntelligence(form.destination)
+  const [departureCoords, setDepartureCoords] = useState(null)
+
+  useEffect(() => {
+    const rawDep = String(form.departure || '').trim()
+    if (rawDep.length < 2) return undefined
+
+    const controller = new AbortController()
+    const timer = setTimeout(() => {
+      geocodeDestination(rawDep, { signal: controller.signal })
+        .then((loc) => {
+          if (controller.signal.aborted) return
+          setDepartureCoords(loc?.status === 'found' ? loc : null)
+        })
+        .catch(() => {
+          if (!controller.signal.aborted) setDepartureCoords(null)
+        })
+    }, 400)
+
+    return () => {
+      clearTimeout(timer)
+      controller.abort()
+    }
+  }, [form.departure])
+
+  const destinationCoords =
+    intel?.status === 'ready' && intel?.location?.latitude ? intel.location : null
+  const isExactDistance = Boolean(
+    departureCoords?.latitude && destinationCoords?.latitude,
+  )
+  const routeDistanceKm = estimateRouteDistanceKm({
+    departure: form.departure,
+    destination: form.destination,
+    departureCoords,
+    destinationCoords,
+  })
+
   const days = calculateTripDays(form.startDate, form.endDate)
   const nights = calculateTripNights(form.startDate, form.endDate)
+
+  const liveBudget = computeLivePlannerBudget({
+    form,
+    routeDistanceKm,
+    destinationCountryCode: destinationCoords?.countryCode || '',
+    days,
+    nights,
+  })
+
+  const automaticBudget = Math.max(5000, liveBudget.estimatedTotalINR)
+
+  if (form.budgetMode === 'auto' && form.budget !== automaticBudget) {
+    setForm({
+      ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      budget: automaticBudget,
+    })
+  }
 
   const applyDestinationContext = (nextForm, matchedPreset) => {
     if (preferencesCustomized) return nextForm
@@ -343,86 +422,43 @@ function AiTripPlannerWorkspace({ initial }) {
     setActivePresetId(matched?.id || '')
   }
 
-  const handleSelectPreset = (key) => {
-    const preset = PLANNER_PRESETS[key]
-    if (!preset) return
-
-    touchedFieldsRef.current.add('departure')
-    touchedFieldsRef.current.add('budget')
-    touchedFieldsRef.current.add('interests')
-    touchedFieldsRef.current.add('accommodation')
-    touchedFieldsRef.current.add('transport')
-
-    const startDate = addDaysISO(getTodayISO(), 7)
-    const updatedForm = {
-      departure: preset.departure,
-      destination: preset.dest,
-      startDate,
-      endDate: computeEndDateForDuration(startDate, preset.days || 3),
-      travellers: form.travellers,
-      budget: preset.budget,
-      interests: [...preset.interests],
-      accommodation: preset.accommodation,
-      transport: preset.transport,
-    }
-
-    setPreferencesCustomized(false)
-    updateForm(updatedForm, { presetOverride: preset })
-    setErrors({})
-    setConciergeReply(
-      `Loaded ${preset.dest} (${preset.days} days, ${formatINR(preset.budget)} cap). Click Generate My Trip when ready.`,
+  const syncFormWithLiveEstimate = (candidateForm, { syncPrompt = true, presetOverride } = {}) => {
+    const nextDays = calculateTripDays(candidateForm.startDate, candidateForm.endDate)
+    const nextNights = calculateTripNights(candidateForm.startDate, candidateForm.endDate)
+    const nextEstimate = computeLivePlannerBudget({
+      form: candidateForm,
+      routeDistanceKm,
+      destinationCountryCode: destinationCoords?.countryCode || '',
+      days: nextDays,
+      nights: nextNights,
+    })
+    const originalTarget =
+      candidateForm.originalTargetBudget ?? candidateForm.budget
+    updateForm(
+      {
+        ...candidateForm,
+        originalTargetBudget: originalTarget,
+        budgetMode: 'auto',
+        budget: nextEstimate.estimatedTotalINR,
+      },
+      { syncPrompt, presetOverride },
     )
-  }
-
-  const handlePromptChange = (value) => {
-    setPrompt(value)
-    setApiError('')
-
-    const parsed = parseTravelPrompt(value)
-    const matched = findSupportedDestination(
-      '',
-      parsed.destination || value,
-    )
-
-    let updatedForm = { ...form }
-
-    if (parsed.departure) {
-      updatedForm.departure = parsed.departure
-    }
-
-    if (parsed.destination) {
-      updatedForm.destination = parsed.destination
-      updatedForm = applyDestinationContext(updatedForm, matched)
-    } else if (matched) {
-      updatedForm.destination = matched.dest
-      updatedForm = applyDestinationContext(updatedForm, matched)
-    }
-
-    if (parsed.budget) {
-      updatedForm.budget = parsed.budget
-    }
-
-    if (parsed.travellers) {
-      updatedForm.travellers = parsed.travellers
-    }
-
-    if (parsed.days) {
-      updatedForm.endDate = computeEndDateForDuration(
-        updatedForm.startDate || getTodayISO(),
-        parsed.days,
-      )
-    }
-
-    setForm(updatedForm)
-    setActivePresetId(matched?.id || '')
-    setErrors({})
   }
 
   const handleFieldChange = (field, value) => {
     touchedFieldsRef.current.add(field)
     let updatedForm = {
       ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
       [field]: value,
+    }
+
+    if (field === 'budget') {
+      updatedForm.budgetMode = 'manual'
+      updatedForm.originalTargetBudget = Number(value)
+      updateForm(updatedForm)
+      setErrors((previous) => ({ ...previous, budget: '' }))
+      return
     }
 
     if (field === 'startDate' && value) {
@@ -438,9 +474,40 @@ function AiTripPlannerWorkspace({ initial }) {
     const matched = findSupportedDestination('', updatedForm.destination)
     if (field === 'destination') {
       updatedForm = applyDestinationContext(updatedForm, matched)
+      const nextDestKey = buildDestinationChoiceKey(updatedForm.destination)
+      if (
+        updatedForm.selectedExploreChoices &&
+        updatedForm.selectedExploreChoices.destinationKey !== nextDestKey
+      ) {
+        // Reset stale destination-specific attraction selections while preserving generic food tiers
+        const foodPrefs = updatedForm.selectedExploreChoices.foodPreferences || []
+        updatedForm.selectedExploreChoices =
+          foodPrefs.length > 0
+            ? { destinationKey: nextDestKey, attractions: [], foodPreferences: foodPrefs }
+            : null
+        updatedForm.interests = buildInterestsFromExploreFood({
+          attractions: [],
+          foodPreferences: foodPrefs,
+        })
+      }
     }
 
-    updateForm(updatedForm, { presetOverride: matched })
+    if (field === 'departure' || field === 'destination') {
+      const nextRouteKey = buildTransportRouteKey(
+        updatedForm.departure,
+        updatedForm.destination,
+      )
+      if (
+        updatedForm.selectedTransportOption &&
+        updatedForm.selectedTransportOption.routeKey !== nextRouteKey
+      ) {
+        updatedForm.transport =
+          updatedForm.selectedTransportOption.modeValue || 'AI Recommended'
+        updatedForm.selectedTransportOption = null
+      }
+    }
+
+    syncFormWithLiveEstimate(updatedForm, { presetOverride: matched })
 
     setErrors((previous) => ({
       ...previous,
@@ -449,40 +516,110 @@ function AiTripPlannerWorkspace({ initial }) {
     }))
   }
 
-  const handleTravellersDelta = (delta) => {
-    updateForm({
+  const handleSelectTransportCard = (card) => {
+    touchedFieldsRef.current.add('transport')
+    setPreferencesCustomized(true)
+
+    if (!card) {
+      syncFormWithLiveEstimate({
+        ...form,
+        originalTargetBudget: form.originalTargetBudget ?? form.budget,
+        transport: 'AI Recommended',
+        selectedTransportOption: null,
+      })
+      return
+    }
+
+    const routeKey = buildTransportRouteKey(form.departure, form.destination)
+    syncFormWithLiveEstimate({
       ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      transport: card.transportLabel,
+      selectedTransportOption: {
+        id: card.id,
+        tabId: card.tabId,
+        title: card.title,
+        tier: card.tier,
+        modeValue: card.modeValue,
+        transportLabel: card.transportLabel,
+        pricingBasis: card.pricingBasis,
+        routeKey,
+      },
+    })
+  }
+
+  const handleTravellersDelta = (delta) => {
+    syncFormWithLiveEstimate({
+      ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
       travellers: Math.max(1, Math.min(12, form.travellers + delta)),
     })
   }
 
-  const handleToggleInterest = (interest) => {
+  const handleToggleAttraction = (title) => {
     touchedFieldsRef.current.add('interests')
     setPreferencesCustomized(true)
-    const exists = form.interests.includes(interest)
-    const interests = exists
-      ? form.interests.filter((item) => item !== interest)
-      : [...form.interests, interest]
+    const destKey = buildDestinationChoiceKey(form.destination)
+    const currentAttractions = form.selectedExploreChoices?.attractions || []
+    const currentFoods = form.selectedExploreChoices?.foodPreferences || []
+    const nextAttractions = currentAttractions.includes(title)
+      ? currentAttractions.filter((item) => item !== title)
+      : [...currentAttractions, title]
 
-    updateForm({
+    syncFormWithLiveEstimate({
       ...form,
-      interests,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      selectedExploreChoices: {
+        destinationKey: destKey,
+        attractions: nextAttractions,
+        foodPreferences: currentFoods,
+      },
+      interests: buildInterestsFromExploreFood({
+        attractions: nextAttractions,
+        foodPreferences: currentFoods,
+      }),
     })
   }
 
-  const handleClearInterests = () => {
+  const handleToggleFoodPreference = (name) => {
     touchedFieldsRef.current.add('interests')
     setPreferencesCustomized(true)
-    updateForm({ ...form, interests: [] })
+    const destKey = buildDestinationChoiceKey(form.destination)
+    const currentAttractions = form.selectedExploreChoices?.attractions || []
+    const currentFoods = form.selectedExploreChoices?.foodPreferences || []
+    const nextFoods = currentFoods.includes(name)
+      ? currentFoods.filter((item) => item !== name)
+      : [...currentFoods, name]
+
+    syncFormWithLiveEstimate({
+      ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      selectedExploreChoices: {
+        destinationKey: destKey,
+        attractions: currentAttractions,
+        foodPreferences: nextFoods,
+      },
+      interests: buildInterestsFromExploreFood({
+        attractions: currentAttractions,
+        foodPreferences: nextFoods,
+      }),
+    })
+  }
+
+  const handleResetExploreFood = () => {
+    touchedFieldsRef.current.add('interests')
+    setPreferencesCustomized(true)
+    syncFormWithLiveEstimate({
+      ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      selectedExploreChoices: null,
+      interests: [],
+    })
   }
 
   const validateForm = () => {
     const nextErrors = {}
     const today = getTodayISO()
-
-    if (!prompt.trim() || prompt.trim().length < 5) {
-      nextErrors.prompt = 'Please enter a valid travel request.'
-    }
 
     if (!form.departure.trim()) {
       nextErrors.departure = 'Departure location is required.'
@@ -508,22 +645,14 @@ function AiTripPlannerWorkspace({ initial }) {
       nextErrors.endDate = 'Trip duration is limited to 14 calendar days.'
     }
 
-    setErrors(nextErrors)
-    if (Object.keys(nextErrors).length > 0) {
-      setStep(1)
-      return false
+    if (!Number.isFinite(Number(form.budget)) ||
+        Number(form.budget) < 5000 ||
+        Number(form.budget) > 1000000) {
+      nextErrors.budget = 'Supported trip budget is INR 5,000 to 10,00,000.'
     }
-    return true
-  }
 
-  const handleStepChange = (nextStep) => {
-    if (nextStep === 2 && !validateForm()) {
-      setConciergeReply(
-        'Please complete the highlighted trip essentials before moving to preferences.',
-      )
-      return
-    }
-    setStep(nextStep)
+    setErrors(nextErrors)
+    return Object.keys(nextErrors).length === 0
   }
 
   const runTripGeneration = async (overrideForm = null) => {
@@ -531,9 +660,6 @@ function AiTripPlannerWorkspace({ initial }) {
 
     const activeForm = overrideForm || form
     if (!overrideForm && !validateForm()) {
-      setConciergeReply(
-        'Please complete the highlighted trip essentials before generating your itinerary.',
-      )
       return
     }
 
@@ -541,6 +667,9 @@ function AiTripPlannerWorkspace({ initial }) {
     const formattedDeparture = formatDestinationName(activeForm.departure)
     const normalizedForm = {
       ...activeForm,
+      plannerBudgetEstimate: Object.fromEntries(
+        liveBudget.categories.map((item) => [item.key, item.midINR])
+      ),
       destination: formattedDestination,
       departure: formattedDeparture,
     }
@@ -563,9 +692,6 @@ function AiTripPlannerWorkspace({ initial }) {
 
     setIsGenerating(true)
     setApiError('')
-    setConciergeReply(
-      `Generating your ${requestPayload.durationDays}-day (${requestPayload.nights}-night) ${formattedDestination} itinerary with Gemini…`,
-    )
 
     try {
       const response = await generateTripItinerary(requestPayload, {
@@ -592,22 +718,10 @@ function AiTripPlannerWorkspace({ initial }) {
       const msg =
         err?.message || 'Unable to generate itinerary right now. Please try again.'
       setApiError(msg)
-      setConciergeReply(msg)
     } finally {
       isGeneratingRef.current = false
       setIsGenerating(false)
     }
-  }
-
-  const handleSkipAndGenerate = () => {
-    const skippedForm = {
-      ...form,
-      interests: [],
-      accommodation: 'AI Recommended',
-      transport: 'AI Recommended',
-    }
-    setPreferencesCustomized(false)
-    runTripGeneration(skippedForm)
   }
 
   const handleGenerateTrip = (event) => {
@@ -641,9 +755,6 @@ function AiTripPlannerWorkspace({ initial }) {
             )}
             <span className="font-mono text-label-sm px-3 py-1 rounded-full bg-dark-surface-card border border-dark-outline-variant text-dark-on-surface-variant whitespace-nowrap">
               INR · Gemini AI
-            </span>
-            <span className="font-mono text-label-sm px-3 py-1 rounded-full bg-dark-accent-container border border-dark-accent/35 text-dark-accent whitespace-nowrap">
-              Step {step} of 2
             </span>
           </div>
         </header>
@@ -701,28 +812,23 @@ function AiTripPlannerWorkspace({ initial }) {
 
         {/* Compact 12-Column Split Workspace */}
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
-          {/* Left 7 Cols: Compact Concierge + Two-Step Form */}
+          {/* Left 7 Cols: Trip Essentials, Stacked Preferences, Budget & Generate */}
           <div className="xl:col-span-7 flex flex-col gap-4">
-            <ConciergeBriefCard
-              prompt={prompt}
-              onPromptChange={handlePromptChange}
-              conciergeReply={conciergeReply}
-              activePresetId={activePresetId}
-              onSelectPreset={handleSelectPreset}
-              error={errors.prompt}
-            />
-
             <TripParametersForm
-              step={step}
-              onStepChange={handleStepChange}
               form={form}
               errors={errors}
               isGenerating={isGenerating}
+              routeDistanceKm={routeDistanceKm}
+              isExactDistance={isExactDistance}
+              destinationCountryCode={destinationCoords?.countryCode || ''}
+              destinationPreviewImage={preview.image || ''}
+              liveBudget={liveBudget}
               onFieldChange={handleFieldChange}
+              onSelectTransportCard={handleSelectTransportCard}
+              onToggleAttraction={handleToggleAttraction}
+              onToggleFoodPreference={handleToggleFoodPreference}
+              onResetExploreFood={handleResetExploreFood}
               onTravellersDelta={handleTravellersDelta}
-              onToggleInterest={handleToggleInterest}
-              onClearInterests={handleClearInterests}
-              onSkipAndGenerate={handleSkipAndGenerate}
               onSubmit={handleGenerateTrip}
             />
           </div>
@@ -827,3 +933,6 @@ export function AiTripPlannerPage() {
     />
   )
 }
+
+
+

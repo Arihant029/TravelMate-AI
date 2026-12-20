@@ -140,6 +140,41 @@ export function validateTripGenerationRequest(body) {
       ? body.travelPace.trim().slice(0, 60)
       : ''
 
+  const rawOriginalBudget = Number(body.originalTargetBudgetINR)
+  const originalTargetBudgetINR =
+    Number.isFinite(rawOriginalBudget) &&
+    rawOriginalBudget >= 5000 &&
+    rawOriginalBudget <= 1000000
+      ? Math.round(rawOriginalBudget)
+      : budgetINR
+
+  let selectedTransport = null
+  if (body.selectedTransport && typeof body.selectedTransport === 'object') {
+    const classOrType = String(body.selectedTransport.classOrType || '').trim().slice(0, 60)
+    const mode = String(body.selectedTransport.mode || '').trim().slice(0, 40)
+    const tier = String(body.selectedTransport.tier || '').trim().slice(0, 30)
+    const pricingBasis = String(body.selectedTransport.pricingBasis || '').trim().slice(0, 30)
+    if (classOrType || mode) {
+      selectedTransport = { mode, classOrType, tier, pricingBasis }
+    }
+  }
+
+  const selectedAttractions = Array.isArray(body.selectedAttractions)
+    ? body.selectedAttractions
+        .filter((item) => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 80))
+        .filter(Boolean)
+        .slice(0, 10)
+    : []
+
+  const selectedFoodPreferences = Array.isArray(body.selectedFoodPreferences)
+    ? body.selectedFoodPreferences
+        .filter((item) => typeof item === 'string')
+        .map((item) => item.trim().slice(0, 60))
+        .filter(Boolean)
+        .slice(0, 6)
+    : []
+
   if (Object.keys(details).length > 0) {
     throw new AppError(
       400,
@@ -164,5 +199,18 @@ export function validateTripGenerationRequest(body) {
     transport,
     travelStyle,
     travelPace,
+    originalTargetBudgetINR,
+    selectedTransport,
+    selectedAttractions,
+    selectedFoodPreferences,
+    plannerBudgetEstimate: Object.fromEntries(
+      ['transport', 'stays', 'attractions', 'food']
+        .filter((key) => {
+          const value = body.plannerBudgetEstimate?.[key]
+          return typeof value === 'number' &&
+            Number.isFinite(value) && value >= 0 && value <= 10000000
+        })
+        .map((key) => [key, body.plannerBudgetEstimate[key]])
+    ),
   }
 }

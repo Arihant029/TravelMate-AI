@@ -254,6 +254,37 @@ export function buildPlannerRequestPayload(prompt, form, profileContext = null) 
     payload.travelPace = String(profileContext.travelPace).trim()
   }
 
+  if (
+    form.originalTargetBudget &&
+    Number(form.originalTargetBudget) > 0 &&
+    Number(form.originalTargetBudget) !== Number(form.budget)
+  ) {
+    payload.originalTargetBudgetINR = Math.round(Number(form.originalTargetBudget))
+  }
+
+  if (form.selectedTransportOption?.id) {
+    payload.selectedTransport = {
+      mode: form.selectedTransportOption.modeValue || form.transport,
+      classOrType: form.selectedTransportOption.title || '',
+      tier: form.selectedTransportOption.tier || '',
+      pricingBasis: form.selectedTransportOption.pricingBasis || '',
+    }
+  }
+
+  const attractions = form.selectedExploreChoices?.attractions
+  if (Array.isArray(attractions) && attractions.length > 0) {
+    payload.selectedAttractions = attractions.slice(0, 10)
+  }
+
+  const foodPrefs = form.selectedExploreChoices?.foodPreferences
+  if (Array.isArray(foodPrefs) && foodPrefs.length > 0) {
+    payload.selectedFoodPreferences = foodPrefs.slice(0, 6)
+  }
+
+  if (form.plannerBudgetEstimate) {
+    payload.plannerBudgetEstimate = form.plannerBudgetEstimate
+  }
+
   return payload
 }
 

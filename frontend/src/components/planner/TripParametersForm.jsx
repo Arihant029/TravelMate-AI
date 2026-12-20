@@ -1,10 +1,9 @@
+﻿import { useState } from 'react'
 import {
-  ArrowLeft,
-  ArrowRight,
-  Bike,
   Bus,
   Calendar,
   Car,
+  Check,
   LocateFixed,
   MapPin,
   Plane,
@@ -13,12 +12,7 @@ import {
   Users,
 } from 'lucide-react'
 
-import {
-  ACCOMMODATION_DETAILS,
-  ACCOMMODATION_OPTIONS,
-  TRANSPORT_OPTIONS,
-  TRAVEL_INTEREST_OPTIONS,
-} from '../../data/mockPlannerData'
+import { ACCOMMODATION_DETAILS } from '../../data/mockPlannerData'
 
 import {
   calculateTripDays,
@@ -28,36 +22,83 @@ import {
   getTodayISO,
 } from '../../utils/plannerHelpers'
 
+import {
+  buildExploreAttractionCards,
+  buildFoodPreferenceCards,
+} from '../../utils/exploreFoodOptions'
+import { buildStayFareCards } from '../../utils/stayOptions'
+import {
+  TRANSPORT_TABS,
+  buildTransportFareCards,
+  getDefaultTransportTab,
+} from '../../utils/transportOptions'
+
 const TRANSPORT_ICONS = {
-  'AI Recommended': Sparkles,
   Train: TrainFront,
+  Flight: Plane,
   Bus,
-  'Direct Flight': Plane,
-  'Private Cab': Car,
-  'Local Scooter': Bike,
+  Cab: Car,
 }
 
 /**
- * Compact two-step Trip Parameters Form:
- * - Step 1: Trip Essentials (departure, destination, dates, travellers, INR budget)
- * - Step 2: Optional Travel Preferences (interests, accommodations, transport)
- * Includes a sticky bottom navigation & Generate My Trip bar.
+ * Single-flow Trip Parameters Form:
+ * 1. Trip Essentials (departure, destination, dates, travellers)
+ * 2. Stacked Preferences: Transport, Stays, Explore & Food
+ * 3. Budget Controls & Generate My Trip Action Bar
  */
 export function TripParametersForm({
-  step,
-  onStepChange,
   form,
   errors,
   isGenerating,
+  routeDistanceKm = 550,
+  isExactDistance = false,
+  destinationCountryCode = '',
+  destinationPreviewImage = '',
+  liveBudget = null,
   onFieldChange,
+  onSelectTransportCard,
+  onToggleAttraction,
+  onToggleFoodPreference,
+  onResetExploreFood,
   onTravellersDelta,
-  onToggleInterest,
-  onClearInterests,
-  onSkipAndGenerate,
   onSubmit,
 }) {
+  const [activeTransportTab, setActiveTransportTab] = useState(() =>
+    getDefaultTransportTab(form.selectedTransportOption?.tabId || form.transport),
+  )
+  const [failedStayImages, setFailedStayImages] = useState({})
+  const [failedExploreImages, setFailedExploreImages] = useState({})
+
   const days = calculateTripDays(form.startDate, form.endDate)
   const nights = calculateTripNights(form.startDate, form.endDate)
+
+  const fareCards = buildTransportFareCards({
+    tabId: activeTransportTab,
+    distanceKm: routeDistanceKm,
+    travellers: form.travellers,
+    roundTrip: true,
+  })
+  const stayCards = buildStayFareCards({
+    destination: form.destination,
+    countryCode: destinationCountryCode,
+    nights,
+    travellers: form.travellers,
+  })
+  const attractionCards = buildExploreAttractionCards({
+    destination: form.destination,
+    countryCode: destinationCountryCode,
+    travellers: form.travellers,
+    previewImage: destinationPreviewImage,
+  })
+  const foodCards = buildFoodPreferenceCards({
+    destination: form.destination,
+    countryCode: destinationCountryCode,
+    days,
+    travellers: form.travellers,
+  })
+  const selectedAttractions = form.selectedExploreChoices?.attractions || []
+  const selectedFoods = form.selectedExploreChoices?.foodPreferences || []
+  const selectedCardId = form.selectedTransportOption?.id || ''
   const perDayBudget = Math.round(form.budget / days)
   const perTravellerBudget = Math.round(
     form.budget / Math.max(1, form.travellers),
@@ -77,363 +118,742 @@ export function TripParametersForm({
     }`
 
   return (
-    <section
-      aria-label="Trip parameters"
-      className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-4"
-    >
-      {/* Step Indicator */}
-      <div
-        className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-dark-outline-variant"
-        role="tablist"
-        aria-label="Planner steps"
+    <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
+      {/* 1. Trip Essentials */}
+      <section
+        aria-label="Trip essentials"
+        className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-4"
       >
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={step === 1}
-            onClick={() => onStepChange(1)}
-            className={`px-3 py-1.5 rounded-full font-label text-label-md transition-colors inline-flex items-center gap-2 ${
-              step === 1
-                ? 'bg-dark-accent text-dark-on-accent'
-                : 'bg-dark-surface border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
-            }`}
-          >
-            <span className="font-mono text-label-sm">01</span>
-            <span>Trip Essentials</span>
-          </button>
-
-          <button
-            type="button"
-            role="tab"
-            aria-selected={step === 2}
-            onClick={() => onStepChange(2)}
-            className={`px-3 py-1.5 rounded-full font-label text-label-md transition-colors inline-flex items-center gap-2 ${
-              step === 2
-                ? 'bg-dark-accent text-dark-on-accent'
-                : 'bg-dark-surface border border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
-            }`}
-          >
-            <span className="font-mono text-label-sm">02</span>
-            <span>Preferences (Optional)</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-dark-outline-variant">
+          <h2 className="font-headline text-title-lg text-dark-on-surface">
+            Trip Essentials
+          </h2>
+          <span className="font-mono text-label-sm text-dark-accent tabular-nums">
+            {days} {days === 1 ? 'Day' : 'Days'} · {nights}{' '}
+            {nights === 1 ? 'Night' : 'Nights'}
+          </span>
         </div>
 
-        <span className="font-mono text-label-sm text-dark-accent tabular-nums">
-          {days} {days === 1 ? 'Day' : 'Days'} · {nights}{' '}
-          {nights === 1 ? 'Night' : 'Nights'}
-        </span>
-      </div>
-
-      <form onSubmit={onSubmit} noValidate className="flex flex-col gap-4">
-        {step === 1 ? (
-          <>
-            {/* Departure & Destination */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Departure Location
-                </span>
-                <div className={fieldClass(errors.departure)}>
-                  <LocateFixed
-                    className="w-4 h-4 text-dark-on-surface-variant shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    value={form.departure}
-                    onChange={(e) => onFieldChange('departure', e.target.value)}
-                    onBlur={(e) =>
-                      onFieldChange(
-                        'departure',
-                        formatDestinationName(e.target.value),
-                      )
-                    }
-                    placeholder="e.g. Bengaluru (BLR)"
-                    className={inputClass}
-                  />
-                </div>
-                {errors.departure && (
-                  <span role="alert" className="text-body-sm text-dark-warning">
-                    {errors.departure}
-                  </span>
-                )}
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Destination
-                </span>
-                <div className={fieldClass(errors.destination)}>
-                  <MapPin
-                    className="w-4 h-4 text-dark-accent shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="text"
-                    value={form.destination}
-                    onChange={(e) =>
-                      onFieldChange('destination', e.target.value)
-                    }
-                    onBlur={(e) =>
-                      onFieldChange(
-                        'destination',
-                        formatDestinationName(e.target.value),
-                      )
-                    }
-                    placeholder="e.g. Goa, India"
-                    className={inputClass}
-                  />
-                </div>
-                {errors.destination && (
-                  <span role="alert" className="text-body-sm text-dark-warning">
-                    {errors.destination}
-                  </span>
-                )}
-              </label>
-            </div>
-
-            {/* Dates & Travellers */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Departure Date
-                </span>
-                <div className={fieldClass(errors.startDate)}>
-                  <Calendar
-                    className="w-4 h-4 text-dark-on-surface-variant shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="date"
-                    min={getTodayISO()}
-                    value={form.startDate || ''}
-                    onChange={(e) =>
-                      onFieldChange('startDate', e.target.value)
-                    }
-                    className={`${inputClass} [color-scheme:dark]`}
-                  />
-                </div>
-                {errors.startDate && (
-                  <span role="alert" className="text-body-sm text-dark-warning">
-                    {errors.startDate}
-                  </span>
-                )}
-              </label>
-
-              <label className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Return Date
-                </span>
-                <div className={fieldClass(errors.endDate)}>
-                  <Calendar
-                    className="w-4 h-4 text-dark-on-surface-variant shrink-0"
-                    aria-hidden="true"
-                  />
-                  <input
-                    type="date"
-                    min={form.startDate || getTodayISO()}
-                    value={form.endDate || ''}
-                    onChange={(e) => onFieldChange('endDate', e.target.value)}
-                    className={`${inputClass} [color-scheme:dark]`}
-                  />
-                </div>
-                {errors.endDate && (
-                  <span role="alert" className="text-body-sm text-dark-warning">
-                    {errors.endDate}
-                  </span>
-                )}
-              </label>
-
-              <div className="flex flex-col gap-1">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Travellers
-                </span>
-                <div className="flex items-center justify-between px-3 py-1.5 rounded-sm bg-dark-surface border border-dark-outline-variant">
-                  <div className="flex items-center gap-2 min-w-0">
-                    <Users
-                      className="w-4 h-4 text-dark-on-surface-variant shrink-0"
-                      aria-hidden="true"
-                    />
-                    <span className="font-body text-body-md text-dark-on-surface truncate tabular-nums">
-                      {form.travellers}{' '}
-                      {form.travellers === 1 ? 'Adult' : 'Adults'}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1 shrink-0">
-                    <button
-                      type="button"
-                      aria-label="Decrease travellers"
-                      onClick={() => onTravellersDelta(-1)}
-                      disabled={form.travellers <= 1}
-                      className="w-7 h-7 rounded-sm bg-dark-surface-secondary hover:bg-dark-outline disabled:opacity-40 text-dark-on-surface"
-                    >
-                      −
-                    </button>
-                    <button
-                      type="button"
-                      aria-label="Increase travellers"
-                      onClick={() => onTravellersDelta(1)}
-                      disabled={form.travellers >= 12}
-                      className="w-7 h-7 rounded-sm bg-dark-surface-secondary hover:bg-dark-outline disabled:opacity-40 text-dark-on-surface"
-                    >
-                      +
-                    </button>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            {/* Budget Slider */}
-            <div className="p-3.5 rounded-md bg-dark-surface border border-dark-outline-variant flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="budget-slider"
-                  className="font-label text-label-md text-dark-on-surface"
-                >
-                  Target Total Budget (INR)
-                </label>
-                <span className="font-mono text-headline-md text-dark-accent tabular-nums">
-                  {formatINR(form.budget)}
-                </span>
-              </div>
-
-              <input
-                id="budget-slider"
-                type="range"
-                min={5000}
-                max={150000}
-                step={1000}
-                value={form.budget}
-                onChange={(e) =>
-                  onFieldChange('budget', Number(e.target.value))
-                }
-                className="w-full h-2 rounded-full bg-dark-surface-secondary cursor-pointer"
+        {/* Departure & Destination */}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Departure Location
+            </span>
+            <div className={fieldClass(errors.departure)}>
+              <LocateFixed
+                className="w-4 h-4 text-dark-on-surface-variant shrink-0"
+                aria-hidden="true"
               />
-
-              <div className="flex items-center justify-between gap-2 text-dark-on-surface-variant">
-                <span className="font-mono text-body-sm tabular-nums">
-                  ₹5,000
-                </span>
-                <span className="font-body text-body-sm text-center tabular-nums">
-                  ~{formatINR(perDayBudget)} / day · ~
-                  {formatINR(perTravellerBudget)} / traveller
-                </span>
-                <span className="font-mono text-body-sm tabular-nums">
-                  ₹1,50,000
-                </span>
-              </div>
-            </div>
-          </>
-        ) : (
-          <>
-            {/* Step 2: Travel Interests */}
-            <div className="flex flex-col gap-2">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-label text-label-md text-dark-on-surface-variant">
-                  Travel Interests (Optional)
-                </span>
-                {form.interests.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={onClearInterests}
-                    className="font-label text-label-sm text-dark-on-surface-variant hover:text-dark-accent transition-colors"
-                  >
-                    Clear interests
-                  </button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap gap-2">
-                {TRAVEL_INTEREST_OPTIONS.map((interest) => {
-                  const active = form.interests.includes(interest)
-                  return (
-                    <button
-                      key={interest}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onToggleInterest(interest)}
-                      className={`px-3 py-1.5 rounded-full border transition-colors ${
-                        active
-                          ? 'bg-dark-accent-container border-dark-accent text-dark-accent'
-                          : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
-                      }`}
-                    >
-                      <span className="font-label text-label-sm">
-                        {interest}
-                      </span>
-                    </button>
+              <input
+                type="text"
+                value={form.departure}
+                onChange={(e) => onFieldChange('departure', e.target.value)}
+                onBlur={(e) =>
+                  onFieldChange(
+                    'departure',
+                    formatDestinationName(e.target.value),
                   )
-                })}
-              </div>
+                }
+                placeholder="e.g. Bengaluru (BLR)"
+                className={inputClass}
+              />
             </div>
-
-            {/* Compact Accommodation Cards */}
-            <div className="flex flex-col gap-2">
-              <span className="font-label text-label-md text-dark-on-surface-variant">
-                Accommodation Preference
+            {errors.departure && (
+              <span role="alert" className="text-body-sm text-dark-warning">
+                {errors.departure}
               </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {ACCOMMODATION_OPTIONS.map((style) => {
-                  const active = form.accommodation === style
-                  return (
-                    <button
-                      key={style}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onFieldChange('accommodation', style)}
-                      className={`p-2.5 rounded-sm border text-left transition-colors flex flex-col gap-0.5 ${
-                        active
-                          ? 'bg-dark-accent-container border-dark-accent text-dark-accent'
-                          : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
+            )}
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Destination
+            </span>
+            <div className={fieldClass(errors.destination)}>
+              <MapPin
+                className="w-4 h-4 text-dark-accent shrink-0"
+                aria-hidden="true"
+              />
+              <input
+                type="text"
+                value={form.destination}
+                onChange={(e) => onFieldChange('destination', e.target.value)}
+                onBlur={(e) =>
+                  onFieldChange(
+                    'destination',
+                    formatDestinationName(e.target.value),
+                  )
+                }
+                placeholder="e.g. Goa, India"
+                className={inputClass}
+              />
+            </div>
+            {errors.destination && (
+              <span role="alert" className="text-body-sm text-dark-warning">
+                {errors.destination}
+              </span>
+            )}
+          </label>
+        </div>
+
+        {/* Dates & Travellers */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Departure Date
+            </span>
+            <div className={fieldClass(errors.startDate)}>
+              <Calendar
+                className="w-4 h-4 text-dark-on-surface-variant shrink-0"
+                aria-hidden="true"
+              />
+              <input
+                type="date"
+                min={getTodayISO()}
+                value={form.startDate || ''}
+                onChange={(e) => onFieldChange('startDate', e.target.value)}
+                className={`${inputClass} [color-scheme:dark]`}
+              />
+            </div>
+            {errors.startDate && (
+              <span role="alert" className="text-body-sm text-dark-warning">
+                {errors.startDate}
+              </span>
+            )}
+          </label>
+
+          <label className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Return Date
+            </span>
+            <div className={fieldClass(errors.endDate)}>
+              <Calendar
+                className="w-4 h-4 text-dark-on-surface-variant shrink-0"
+                aria-hidden="true"
+              />
+              <input
+                type="date"
+                min={form.startDate || getTodayISO()}
+                value={form.endDate || ''}
+                onChange={(e) => onFieldChange('endDate', e.target.value)}
+                className={`${inputClass} [color-scheme:dark]`}
+              />
+            </div>
+            {errors.endDate && (
+              <span role="alert" className="text-body-sm text-dark-warning">
+                {errors.endDate}
+              </span>
+            )}
+          </label>
+
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Travellers
+            </span>
+            <div className="flex items-center justify-between px-3 py-1.5 rounded-sm bg-dark-surface border border-dark-outline-variant">
+              <div className="flex items-center gap-2 min-w-0">
+                <Users
+                  className="w-4 h-4 text-dark-on-surface-variant shrink-0"
+                  aria-hidden="true"
+                />
+                <span className="font-body text-body-md text-dark-on-surface truncate tabular-nums">
+                  {form.travellers}{' '}
+                  {form.travellers === 1 ? 'Adult' : 'Adults'}
+                </span>
+              </div>
+              <div className="flex items-center gap-1 shrink-0">
+                <button
+                  type="button"
+                  aria-label="Decrease travellers"
+                  onClick={() => onTravellersDelta(-1)}
+                  disabled={form.travellers <= 1}
+                  className="w-7 h-7 rounded-sm bg-dark-surface-secondary hover:bg-dark-outline disabled:opacity-40 text-dark-on-surface"
+                >
+                  −
+                </button>
+                <button
+                  type="button"
+                  aria-label="Increase travellers"
+                  onClick={() => onTravellersDelta(1)}
+                  disabled={form.travellers >= 12}
+                  className="w-7 h-7 rounded-sm bg-dark-surface-secondary hover:bg-dark-outline disabled:opacity-40 text-dark-on-surface"
+                >
+                  +
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* 2. Stacked Preference Section: Transport */}
+      <section
+        aria-label="Transport preferences"
+        className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dark-outline-variant">
+          <div className="flex items-center gap-2">
+            <h2 className="font-headline text-title-lg text-dark-on-surface">
+              Transport
+            </h2>
+            <span className="font-mono text-label-sm px-2 py-0.5 rounded-full bg-dark-surface border border-dark-outline-variant text-dark-accent">
+              {form.transport}
+            </span>
+          </div>
+
+          {form.transport !== 'AI Recommended' && (
+            <button
+              type="button"
+              onClick={() => onSelectTransportCard?.(null)}
+              className="font-label text-label-sm text-dark-on-surface-variant hover:text-dark-accent transition-colors inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              Use AI Recommended
+            </button>
+          )}
+        </div>
+
+        {/* Transport Mode Tabs */}
+        <div
+          role="tablist"
+          aria-label="Transport modes"
+          className="grid grid-cols-4 gap-2"
+        >
+          {TRANSPORT_TABS.map((tab) => {
+            const active = activeTransportTab === tab.id
+            const Icon = TRANSPORT_ICONS[tab.id] || TrainFront
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => setActiveTransportTab(tab.id)}
+                className={`px-3 py-2 rounded-sm border transition-colors flex items-center justify-center gap-2 ${
+                  active
+                    ? 'bg-dark-accent text-dark-on-accent border-dark-accent'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                <span className="font-label text-label-md truncate">
+                  {tab.label}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Horizontally Scrollable Fare Cards (Budget -> Premium) */}
+        <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+          {fareCards.map((card) => {
+            const isSelected = selectedCardId === card.id
+            return (
+              <button
+                key={card.id}
+                type="button"
+                aria-pressed={isSelected}
+                onClick={() => onSelectTransportCard?.(card)}
+                className={`min-w-[215px] max-w-[235px] shrink-0 snap-start p-3 rounded-md border text-left transition-colors flex flex-col justify-between gap-2.5 ${
+                  isSelected
+                    ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:border-dark-accent/60 hover:text-dark-on-surface'
+                }`}
+              >
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`font-mono text-[11px] px-2 py-0.5 rounded-full border ${
+                        isSelected
+                          ? 'bg-dark-accent text-dark-on-accent border-dark-accent'
+                          : 'bg-dark-surface-card border-dark-outline-variant text-dark-accent'
                       }`}
                     >
-                      <span className="font-label text-label-md text-dark-on-surface">
-                        {style}
+                      {card.tier}
+                    </span>
+                    {isSelected && (
+                      <Check
+                        className="w-4 h-4 text-dark-accent shrink-0"
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                  <p className="font-label text-label-md text-dark-on-surface">
+                    {card.title}
+                  </p>
+                  <p className="font-body text-[12px] text-dark-on-surface-variant line-clamp-1">
+                    {card.subtitle}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-dark-outline-variant space-y-0.5">
+                  <p className="font-mono text-label-md text-dark-accent tabular-nums">
+                    {card.unitPriceLabel}
+                  </p>
+                  <p className="font-body text-[11px] text-dark-on-surface-variant">
+                    {card.pricingBasisLabel}
+                  </p>
+                  {(form.travellers > 1 && card.pricingBasis === 'per_person') ||
+                  card.vehiclesNeeded > 1 ? (
+                    <p className="font-mono text-[11px] text-dark-on-surface tabular-nums">
+                      Group ({form.travellers}): {card.totalPriceLabel}
+                    </p>
+                  ) : null}
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        <p className="font-body text-[12px] text-dark-on-surface-variant">
+          {isExactDistance
+            ? `Indicative return-trip estimates (~${routeDistanceKm} km one-way · ${form.travellers} ${form.travellers === 1 ? 'adult' : 'adults'}).`
+            : `Indicative return-trip estimates (${form.travellers} ${form.travellers === 1 ? 'adult' : 'adults'}).`}{' '}
+          Estimates only — not live carrier fares or schedules.
+        </p>
+      </section>
+
+      {/* 3. Stacked Preference Section: Stays */}
+      <section
+        aria-label="Stays preferences"
+        className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-3"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dark-outline-variant">
+          <div className="flex items-center gap-2">
+            <h2 className="font-headline text-title-lg text-dark-on-surface">
+              Stays
+            </h2>
+            <span className="font-mono text-label-sm px-2 py-0.5 rounded-full bg-dark-surface border border-dark-outline-variant text-dark-accent">
+              {form.accommodation}
+            </span>
+          </div>
+
+          {form.accommodation !== 'AI Recommended' && (
+            <button
+              type="button"
+              onClick={() => onFieldChange('accommodation', 'AI Recommended')}
+              className="font-label text-label-sm text-dark-on-surface-variant hover:text-dark-accent transition-colors inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              Use AI Recommended
+            </button>
+          )}
+        </div>
+
+        {/* Horizontally Scrollable Stay Cards (Hostel -> Resort) */}
+        <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+          {stayCards.map((card) => {
+            const active = form.accommodation === card.name
+            const imgFailed = Boolean(failedStayImages[card.id])
+            return (
+              <button
+                key={card.id}
+                type="button"
+                aria-pressed={active}
+                onClick={() => onFieldChange('accommodation', card.name)}
+                className={`min-w-[225px] max-w-[245px] shrink-0 snap-start rounded-md border overflow-hidden text-left transition-colors flex flex-col justify-between ${
+                  active
+                    ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                    : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:border-dark-accent/60 hover:text-dark-on-surface'
+                }`}
+              >
+                <div>
+                  <div className="relative h-24 w-full bg-dark-surface-secondary overflow-hidden">
+                    {!imgFailed ? (
+                      <img
+                        src={card.image}
+                        alt={card.imageAlt}
+                        loading="lazy"
+                        decoding="async"
+                        onError={() =>
+                          setFailedStayImages((prev) => ({
+                            ...prev,
+                            [card.id]: true,
+                          }))
+                        }
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full bg-gradient-to-br from-dark-surface-secondary to-dark-accent-container/40" />
+                    )}
+                    <div className="absolute inset-0 bg-gradient-to-t from-dark-surface/85 via-transparent to-transparent" />
+                    <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                      <span
+                        className={`font-mono text-[11px] px-2 py-0.5 rounded-full border ${
+                          active
+                            ? 'bg-dark-accent text-dark-on-accent border-dark-accent'
+                            : 'bg-dark-surface-card/90 border-dark-outline-variant text-dark-accent'
+                        }`}
+                      >
+                        {card.tier}
                       </span>
-                      <span className="font-body text-body-sm text-dark-on-surface-variant line-clamp-1">
-                        {ACCOMMODATION_DETAILS[style] || 'Travel stay'}
-                      </span>
-                    </button>
-                  )
-                })}
+                      {active && (
+                        <span className="w-5 h-5 rounded-full bg-dark-accent text-dark-on-accent flex items-center justify-center">
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="p-3 pb-2 space-y-0.5">
+                    <p className="font-label text-label-md text-dark-on-surface">
+                      {card.name}
+                    </p>
+                    <p className="font-body text-[12px] text-dark-on-surface-variant line-clamp-1">
+                      {ACCOMMODATION_DETAILS[card.name] || card.subtitle}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="px-3 pb-3 pt-2 border-t border-dark-outline-variant space-y-0.5">
+                  <p className="font-mono text-label-sm text-dark-accent tabular-nums">
+                    {card.nightlyRangeLabel}
+                  </p>
+                  <p className="font-mono text-[11px] text-dark-on-surface tabular-nums">
+                    {card.totalRangeLabel}
+                  </p>
+                  <p className="font-body text-[11px] text-dark-on-surface-variant">
+                    {card.basisLabel}
+                  </p>
+                </div>
+              </button>
+            )
+          })}
+        </div>
+
+        <p className="font-body text-[12px] text-dark-on-surface-variant">
+          Indicative stay estimates for {destLabel} ({nights}{' '}
+          {nights === 1 ? 'night' : 'nights'} · {form.travellers}{' '}
+          {form.travellers === 1 ? 'adult' : 'adults'}). Estimates only — not live
+          hotel listings or availability.
+        </p>
+      </section>
+
+      {/* 4. Stacked Preference Section: Explore & Food */}
+      <section
+        aria-label="Explore and food preferences"
+        className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-4"
+      >
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dark-outline-variant">
+          <div className="flex items-center gap-2">
+            <h2 className="font-headline text-title-lg text-dark-on-surface">
+              Explore &amp; Food
+            </h2>
+            <span className="font-mono text-label-sm px-2 py-0.5 rounded-full bg-dark-surface border border-dark-outline-variant text-dark-accent">
+              {form.interests.length > 0
+                ? `${form.interests.length} selected`
+                : 'AI Recommended'}
+            </span>
+          </div>
+
+          {form.interests.length > 0 && (
+            <button
+              type="button"
+              onClick={onResetExploreFood}
+              className="font-label text-label-sm text-dark-on-surface-variant hover:text-dark-accent transition-colors inline-flex items-center gap-1"
+            >
+              <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
+              Use AI Recommended
+            </button>
+          )}
+        </div>
+
+        {/* Destination-Specific Attractions (Multi-select) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Attractions in {destLabel} (Multi-select)
+            </span>
+            <span className="font-mono text-[11px] text-dark-on-surface-variant">
+              {selectedAttractions.length} selected
+            </span>
+          </div>
+
+          <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+            {attractionCards.map((card) => {
+              const active =
+                selectedAttractions.includes(card.title) ||
+                form.interests.includes(card.title)
+              const imgFailed = Boolean(failedExploreImages[card.id])
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onToggleAttraction?.(card.title)}
+                  className={`min-w-[225px] max-w-[245px] shrink-0 snap-start rounded-md border overflow-hidden text-left transition-colors flex flex-col justify-between ${
+                    active
+                      ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                      : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:border-dark-accent/60 hover:text-dark-on-surface'
+                  }`}
+                >
+                  <div>
+                    <div className="relative h-24 w-full bg-dark-surface-secondary overflow-hidden">
+                      {!imgFailed ? (
+                        <img
+                          src={card.image}
+                          alt={card.title}
+                          loading="lazy"
+                          decoding="async"
+                          onError={() =>
+                            setFailedExploreImages((prev) => ({
+                              ...prev,
+                              [card.id]: true,
+                            }))
+                          }
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-dark-surface-secondary to-dark-accent-container/40" />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-dark-surface/85 via-transparent to-transparent" />
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                        <span
+                          className={`font-mono text-[11px] px-2 py-0.5 rounded-full border ${
+                            active
+                              ? 'bg-dark-accent text-dark-on-accent border-dark-accent'
+                              : 'bg-dark-surface-card/90 border-dark-outline-variant text-dark-accent'
+                          }`}
+                        >
+                          {card.tier}
+                        </span>
+                        {active && (
+                          <span className="w-5 h-5 rounded-full bg-dark-accent text-dark-on-accent flex items-center justify-center">
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-3 pb-2 space-y-0.5">
+                      <p className="font-label text-label-md text-dark-on-surface line-clamp-1">
+                        {card.title}
+                      </p>
+                      <p className="font-body text-[12px] text-dark-on-surface-variant line-clamp-1">
+                        {card.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="px-3 pb-3 pt-2 border-t border-dark-outline-variant space-y-0.5">
+                    <p className="font-mono text-label-sm text-dark-accent tabular-nums">
+                      {card.unitCostLabel}
+                    </p>
+                    {form.travellers > 1 && card.unitMax > 0 && (
+                      <p className="font-mono text-[11px] text-dark-on-surface tabular-nums">
+                        {card.totalCostLabel}
+                      </p>
+                    )}
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        {/* Food Preferences (Budget -> Premium) */}
+        <div className="space-y-2">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-label text-label-md text-dark-on-surface-variant">
+              Food Preferences (Budget → Premium)
+            </span>
+            <span className="font-mono text-[11px] text-dark-on-surface-variant">
+              {selectedFoods.length} selected
+            </span>
+          </div>
+
+          <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
+            {foodCards.map((card) => {
+              const active =
+                selectedFoods.includes(card.name) ||
+                form.interests.includes(card.name)
+              const imgFailed = Boolean(failedExploreImages[card.id])
+              return (
+                <button
+                  key={card.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => onToggleFoodPreference?.(card.name)}
+                  className={`min-w-[225px] max-w-[245px] shrink-0 snap-start rounded-md border overflow-hidden text-left transition-colors flex flex-col justify-between ${
+                    active
+                      ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                      : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:border-dark-accent/60 hover:text-dark-on-surface'
+                  }`}
+                >
+                  <div>
+                    <div className="relative h-20 w-full bg-dark-surface-secondary overflow-hidden">
+                      {!imgFailed ? (
+                        <img
+                          src={card.image}
+                          alt={card.name}
+                          loading="lazy"
+                          decoding="async"
+                          onError={() =>
+                            setFailedExploreImages((prev) => ({
+                              ...prev,
+                              [card.id]: true,
+                            }))
+                          }
+                          className="w-full h-full object-cover"
+                        />
+                      ) : (
+                        <div className="w-full h-full bg-gradient-to-br from-dark-surface-secondary to-dark-accent-container/40" />
+                      )}
+                      <div className="absolute inset-0 bg-gradient-to-t from-dark-surface/85 via-transparent to-transparent" />
+                      <div className="absolute top-2 left-2 right-2 flex items-center justify-between gap-2">
+                        <span
+                          className={`font-mono text-[11px] px-2 py-0.5 rounded-full border ${
+                            active
+                              ? 'bg-dark-accent text-dark-on-accent border-dark-accent'
+                              : 'bg-dark-surface-card/90 border-dark-outline-variant text-dark-accent'
+                          }`}
+                        >
+                          {card.tier}
+                        </span>
+                        {active && (
+                          <span className="w-5 h-5 rounded-full bg-dark-accent text-dark-on-accent flex items-center justify-center">
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          </span>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="p-3 pb-2 space-y-0.5">
+                      <p className="font-label text-label-md text-dark-on-surface line-clamp-1">
+                        {card.name}
+                      </p>
+                      <p className="font-body text-[12px] text-dark-on-surface-variant line-clamp-1">
+                        {card.subtitle}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="px-3 pb-3 pt-2 border-t border-dark-outline-variant space-y-0.5">
+                    <p className="font-mono text-label-sm text-dark-accent tabular-nums">
+                      {card.dailyLabel}
+                    </p>
+                    <p className="font-mono text-[11px] text-dark-on-surface tabular-nums">
+                      {card.totalLabel}
+                    </p>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        </div>
+
+        <p className="font-body text-[12px] text-dark-on-surface-variant">
+          Indicative attraction entry &amp; food estimates for {destLabel}.
+          Estimates only — not live venue tickets or restaurant prices.
+        </p>
+      </section>
+
+      {/* 5. Live Budget Breakdown, Slider & Generate Action Bar */}
+      <section
+        aria-label="Budget and trip generation"
+        className="rounded-lg bg-dark-surface-card border border-dark-outline-variant p-4 sm:p-5 shadow-lg flex flex-col gap-4"
+      >
+        {liveBudget && (
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-dark-outline-variant">
+              <div>
+                <h2 className="font-headline text-title-lg text-dark-on-surface">
+                  Live Budget Breakdown
+                </h2>
+                <p className="font-body text-[12px] text-dark-on-surface-variant">
+                  Original target:{' '}
+                  <span className="font-mono text-dark-on-surface">
+                    {formatINR(liveBudget.originalTargetINR)}
+                  </span>{' '}
+                  · Estimated total:{' '}
+                  <span className="font-mono text-dark-accent">
+                    {formatINR(liveBudget.estimatedTotalINR)}
+                  </span>
+                </p>
               </div>
+
+              <span
+                className={`font-mono text-label-sm px-2.5 py-1 rounded-full border tabular-nums ${
+                  liveBudget.targetDiffINR <= 0
+                    ? 'bg-dark-accent-container/60 border-dark-accent/40 text-dark-accent'
+                    : 'bg-dark-warning-container/70 border-dark-warning/40 text-dark-warning'
+                }`}
+              >
+                {liveBudget.targetDiffINR === 0
+                  ? 'Exactly on target'
+                  : liveBudget.targetDiffINR < 0
+                    ? `${formatINR(Math.abs(liveBudget.targetDiffINR))} remaining`
+                    : `${formatINR(liveBudget.targetDiffINR)} over target`}
+              </span>
             </div>
 
-            {/* Icon-Based Transportation Options */}
-            <div className="flex flex-col gap-2">
-              <span className="font-label text-label-md text-dark-on-surface-variant">
-                Transportation Preference
-              </span>
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                {TRANSPORT_OPTIONS.map((mode) => {
-                  const active = form.transport === mode
-                  const Icon = TRANSPORT_ICONS[mode] || Sparkles
-                  return (
-                    <button
-                      key={mode}
-                      type="button"
-                      aria-pressed={active}
-                      onClick={() => onFieldChange('transport', mode)}
-                      className={`px-3 py-2 rounded-sm border transition-colors flex items-center gap-2 ${
-                        active
-                          ? 'bg-dark-accent-container border-dark-accent text-dark-accent'
-                          : 'bg-dark-surface border-dark-outline-variant text-dark-on-surface-variant hover:text-dark-on-surface'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                      <span className="font-label text-label-md truncate">
-                        {mode}
-                      </span>
-                    </button>
-                  )
-                })}
-              </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {liveBudget.categories.map((cat) => (
+                <div
+                  key={cat.key}
+                  className="p-3 rounded-md bg-dark-surface border border-dark-outline-variant flex items-center justify-between gap-2"
+                >
+                  <div className="min-w-0">
+                    <p className="font-label text-label-md text-dark-on-surface">
+                      {cat.title}
+                    </p>
+                    <p className="font-body text-[11px] text-dark-on-surface-variant truncate">
+                      {cat.detail}
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <p className="font-mono text-label-md text-dark-accent tabular-nums">
+                      Est. {formatINR(cat.midINR)}
+                    </p>
+                    <p className="font-mono text-[10px] text-dark-on-surface-variant tabular-nums">
+                      {formatINR(cat.minINR)}–{formatINR(cat.maxINR)}
+                    </p>
+                  </div>
+                </div>
+              ))}
             </div>
-          </>
+          </div>
         )}
 
-        {/* Sticky Action Bar */}
+        <div className="p-3.5 rounded-md bg-dark-surface border border-dark-outline-variant flex flex-col gap-2">
+          <div className="flex items-center justify-between gap-2">
+            <label
+              htmlFor="budget-slider"
+              className="font-label text-label-md text-dark-on-surface"
+            >
+              Trip Budget Slider (INR)
+            </label>
+            <span className="font-mono text-headline-md text-dark-accent tabular-nums">
+              {formatINR(form.budget)}
+            </span>
+          </div>
+
+          <input
+            id="budget-slider"
+            type="range"
+            min={liveBudget?.sliderMin || 5000}
+            max={liveBudget?.sliderMax || 150000}
+            step={500}
+            value={Math.max(5000, Math.min(1000000, form.budget))}
+            onChange={(e) => onFieldChange('budget', Number(e.target.value))}
+            className="w-full h-2 rounded-full bg-dark-surface-secondary cursor-pointer"
+          />
+
+          <div className="flex items-center justify-between gap-2 text-dark-on-surface-variant">
+            <span className="font-mono text-body-sm tabular-nums">
+              {formatINR(liveBudget?.sliderMin || 5000)}
+            </span>
+            <span className="font-body text-body-sm text-center tabular-nums">
+              ~{formatINR(perDayBudget)} / day · ~
+              {formatINR(perTravellerBudget)} / traveller
+            </span>
+            <span className="font-mono text-body-sm tabular-nums">
+              {formatINR(liveBudget?.sliderMax || 150000)}
+            </span>
+          </div>
+        </div>
+
         <div className="sticky bottom-3 z-20 rounded-md bg-dark-surface/95 backdrop-blur-xl border border-dark-outline-variant px-3.5 py-3 shadow-xl flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
           <span className="font-body text-body-sm text-dark-on-surface-variant tabular-nums">
             {destLabel} · {days}d/{nights}n · {form.travellers}{' '}
@@ -441,61 +861,19 @@ export function TripParametersForm({
             {formatINR(form.budget)}
           </span>
 
-          <div className="flex flex-wrap items-center gap-2 justify-end">
-            {step === 1 ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onStepChange(2)}
-                  className="px-4 py-2.5 rounded-full bg-dark-surface-secondary border border-dark-outline-variant hover:border-dark-accent text-dark-on-surface transition-colors inline-flex items-center gap-1.5"
-                >
-                  <span className="font-label text-label-md">Preferences</span>
-                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
-                </button>
-                <button
-                  type="submit"
-                  disabled={isGenerating}
-                  className="px-5 py-2.5 rounded-full bg-dark-accent text-dark-on-accent hover:bg-dark-on-surface disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  <span className="font-label text-label-md">
-                    {isGenerating ? 'Generating…' : 'Generate My Trip'}
-                  </span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => onStepChange(1)}
-                  className="px-4 py-2.5 rounded-full bg-dark-surface-secondary border border-dark-outline-variant hover:border-dark-accent text-dark-on-surface transition-colors inline-flex items-center gap-1.5"
-                >
-                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
-                  <span className="font-label text-label-md">Back</span>
-                </button>
-                <button
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={onSkipAndGenerate}
-                  className="px-4 py-2.5 rounded-full bg-dark-surface border border-dark-outline-variant hover:border-dark-accent text-dark-on-surface-variant hover:text-dark-on-surface disabled:opacity-60 transition-colors font-label text-label-md"
-                >
-                  Skip &amp; Generate
-                </button>
-                <button
-                  type="submit"
-                  disabled={isGenerating}
-                  className="px-5 py-2.5 rounded-full bg-dark-accent text-dark-on-accent hover:bg-dark-on-surface disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
-                >
-                  <Sparkles className="w-4 h-4" aria-hidden="true" />
-                  <span className="font-label text-label-md">
-                    {isGenerating ? 'Generating…' : 'Generate My Trip'}
-                  </span>
-                </button>
-              </>
-            )}
-          </div>
+          <button
+            type="submit"
+            disabled={isGenerating}
+            className="px-5 py-2.5 rounded-full bg-dark-accent text-dark-on-accent hover:bg-dark-on-surface disabled:opacity-60 transition-colors inline-flex items-center justify-center gap-2 shadow-sm"
+          >
+            <Sparkles className="w-4 h-4" aria-hidden="true" />
+            <span className="font-label text-label-md">
+              {isGenerating ? 'Generating…' : 'Generate My Trip'}
+            </span>
+          </button>
         </div>
-      </form>
-    </section>
+      </section>
+    </form>
   )
 }
+

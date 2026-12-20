@@ -29,12 +29,37 @@ export function buildItineraryPrompt(params) {
 - Departure Date (Day 1 arrival/transit): ${params.startDate}
 - Return Date (Day ${params.durationDays} return/departure): ${params.endDate}
 - Number of Travellers: ${params.travellers}
-- Target Total Budget (INR for all ${params.travellers} travellers combined): ₹${params.budgetINR.toLocaleString('en-IN')}
+- Target Total Budget (INR for all ${params.travellers} travellers combined): ₹${params.budgetINR.toLocaleString('en-IN')}${
+    params.originalTargetBudgetINR &&
+    params.originalTargetBudgetINR !== params.budgetINR
+      ? `\n- Original User Target Budget (INR): ₹${params.originalTargetBudgetINR.toLocaleString('en-IN')}`
+      : ''
+  }
 - Travel Interests: ${interestsLine}
 - Preferred Accommodation Style: ${params.accommodation}
 - Preferred Transport Mode: ${params.transport}${
+    params.selectedTransport?.classOrType
+      ? ` (${params.selectedTransport.classOrType}${params.selectedTransport.tier ? `, ${params.selectedTransport.tier} tier` : ''})`
+      : ''
+  }${
+    Array.isArray(params.selectedAttractions) && params.selectedAttractions.length > 0
+      ? `\n- Must-Include Attractions: ${params.selectedAttractions.join(', ')}`
+      : ''
+  }${
+    Array.isArray(params.selectedFoodPreferences) && params.selectedFoodPreferences.length > 0
+      ? `\n- Preferred Food Style(s): ${params.selectedFoodPreferences.join(', ')}`
+      : ''
+  }${
     params.travelStyle ? `\n- Travel Style Preference: ${params.travelStyle}` : ''
   }${params.travelPace ? `\n- Travel Pace Preference: ${params.travelPace}` : ''}
+
+Planner category estimates (INR, entire group):
+${JSON.stringify(params.plannerBudgetEstimate || {})}
+
+Treat these as indicative estimates, not verified prices.
+Account separately for miscellaneous and local transport costs
+without double-counting. Explain conflicts between selected
+preferences, the original target and the estimated total.
 
 Include:
 1. Trip overview, highlights, and a clear disclaimer that prices and timings are AI estimates rather than verified live quotes.

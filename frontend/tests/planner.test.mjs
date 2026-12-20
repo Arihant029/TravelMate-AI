@@ -1,4 +1,4 @@
-import test from 'node:test'
+﻿import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addDaysISO,
@@ -48,6 +48,23 @@ import {
   fetchDestinationMedia,
   getCachedOrLocalDestinationMedia,
 } from '../src/services/destinationMediaService.js'
+import {
+  buildTransportFareCards,
+  buildTransportRouteKey,
+  estimateRouteDistanceKm,
+  getDefaultTransportTab,
+} from '../src/utils/transportOptions.js'
+import {
+  buildStayFareCards,
+  getDestinationStayMultiplier,
+} from '../src/utils/stayOptions.js'
+import {
+  buildDestinationChoiceKey,
+  buildExploreAttractionCards,
+  buildFoodPreferenceCards,
+  buildInterestsFromExploreFood,
+} from '../src/utils/exploreFoodOptions.js'
+import { computeLivePlannerBudget } from '../src/utils/liveBudgetEstimator.js'
 
 test('formatDestinationName formats city names and preserves acronyms', () => {
   assert.equal(formatDestinationName('new delhi'), 'New Delhi')
@@ -751,3 +768,187 @@ test('geocodeActivityLocation resolves comma-scoped and Panaji/Panjim alias quer
     globalThis.fetch = originalFetch
   }
 })
+
+test('transportOptions computes sorted budget-to-premium fare cards, adapts to distance/travellers/vehicle count, and builds route keys', () => {
+  assert.equal(getDefaultTransportTab('Direct Flight · Standard Economy'), 'Flight')
+  assert.equal(getDefaultTransportTab('Private Cab · Sedan'), 'Cab')
+  assert.equal(getDefaultTransportTab('Bus'), 'Bus')
+  assert.equal(getDefaultTransportTab('AI Recommended'), 'Train')
+
+  const distKm = estimateRouteDistanceKm({
+    departure: 'Mumbai',
+    destination: 'Goa, India',
+    departureCoords: { latitude: 19.076, longitude: 72.8777 },
+    destinationCoords: { latitude: 15.4909, longitude: 73.8278 },
+  })
+  assert.ok(distKm > 400 && distKm < 700)
+
+  const trainCards = buildTransportFareCards({
+    tabId: 'Train',
+    distanceKm: distKm,
+    travellers: 3,
+    roundTrip: true,
+  })
+  assert.equal(trainCards[0].tier, 'Budget')
+  assert.equal(trainCards[trainCards.length - 1].tier, 'Premium')
+  assert.ok(trainCards[0].unitMin < trainCards[trainCards.length - 1].unitMin)
+  assert.equal(trainCards[0].pricingBasis, 'per_person')
+  assert.equal(trainCards[0].totalMin, trainCards[0].unitMin * 3)
+
+  // Cab pricing scales per vehicle when travellers exceed 4 seats
+  const cabCards = buildTransportFareCards({
+    tabId: 'Cab',
+    distanceKm: distKm,
+    travellers: 5,
+    roundTrip: true,
+  })
+  const sedan = cabCards.find((c) => c.id === 'cab-sedan')
+  const suv = cabCards.find((c) => c.id === 'cab-suv')
+  assert.equal(sedan.vehiclesNeeded, 2)
+  assert.equal(sedan.totalMin, sedan.unitMin * 2)
+  assert.equal(suv.vehiclesNeeded, 1)
+  assert.equal(suv.totalMin, suv.unitMin)
+
+  // Route keys differ when departure or destination changes
+  assert.notEqual(
+    buildTransportRouteKey('Mumbai', 'Goa, India'),
+    buildTransportRouteKey('New Delhi', 'Goa, India'),
+  )
+})
+
+test('stayOptions builds Hostel-to-Resort cards adjusted by destination, nights, and travellers', () => {
+  assert.ok(getDestinationStayMultiplier('Zurich, Switzerland', 'CH') > getDestinationStayMultiplier('Jaipur, India', 'IN'))
+
+  const goaStays = buildStayFareCards({
+    destination: 'Goa, India',
+    countryCode: 'IN',
+    nights: 4,
+    travellers: 3,
+  })
+  assert.deepEqual(
+    goaStays.map((s) => s.name),
+    ['Hostel', 'Budget Hotel', 'Boutique Hotel', 'Premium Hotel', 'Resort'],
+  )
+  const hostel = goaStays[0]
+  const budgetHotel = goaStays[1]
+  const resort = goaStays[4]
+
+  // Hostel scales per bed (3 travellers => 3 beds), Budget Hotel per room (3 travellers => 2 rooms)
+  assert.equal(hostel.unitsNeeded, 3)
+  assert.equal(hostel.totalMin, hostel.unitNightMin * 3 * 4)
+  assert.equal(budgetHotel.unitsNeeded, 2)
+  assert.equal(budgetHotel.totalMin, budgetHotel.unitNightMin * 2 * 4)
+  assert.ok(budgetHotel.unitNightMin < resort.unitNightMin)
+})
+
+test('exploreFoodOptions builds destination-specific attractions, budget-to-premium food cards, and resets stale destination keys', () => {
+  const goaAttractions = buildExploreAttractionCards({
+    destination: 'Goa, India',
+    countryCode: 'IN',
+    travellers: 3,
+  })
+  assert.ok(goaAttractions.some((a) => a.title.includes('Fontainhas')))
+  const spiceCard = goaAttractions.find((a) => a.id === 'goa-spice')
+  assert.equal(spiceCard.totalMin, spiceCard.unitMin * 3)
+
+  const genericAttractions = buildExploreAttractionCards({
+    destination: 'Reykjavik, Iceland',
+    countryCode: 'IS',
+    travellers: 2,
+  })
+  assert.ok(genericAttractions[0].title.includes('Reykjavik'))
+
+  const foodCards = buildFoodPreferenceCards({
+    destination: 'Goa, India',
+    countryCode: 'IN',
+    days: 4,
+    travellers: 2,
+  })
+  assert.equal(foodCards[0].tier, 'Budget')
+  assert.equal(foodCards[foodCards.length - 1].tier, 'Premium')
+  assert.equal(foodCards[0].totalMin, foodCards[0].perPersonDayMin * 4 * 2)
+
+  assert.notEqual(
+    buildDestinationChoiceKey('Goa, India'),
+    buildDestinationChoiceKey('Manali, Himachal Pradesh'),
+  )
+  assert.deepEqual(
+    buildInterestsFromExploreFood({
+      attractions: ['Fontainhas Heritage Quarter', 'Aguada Fort & Headland'],
+      foodPreferences: ['Local Eateries & Cafes'],
+    }),
+    ['Fontainhas Heritage Quarter', 'Aguada Fort & Headland', 'Local Eateries & Cafes'],
+  )
+})
+
+test('liveBudgetEstimator connects Transport, Stays, Attractions, and blended Food without double-counting and expands slider limits', () => {
+  const oneFood = computeLivePlannerBudget({
+    form: {
+      destination: 'Goa, India',
+      travellers: 2,
+      budget: 15000,
+      originalTargetBudget: 15000,
+      accommodation: 'Budget Hotel',
+      transport: 'Train',
+      selectedExploreChoices: {
+        destinationKey: 'goa, india',
+        attractions: ['Fontainhas Heritage Quarter'],
+        foodPreferences: ['Street Food & Local Stalls'],
+      },
+      interests: ['Fontainhas Heritage Quarter', 'Street Food & Local Stalls'],
+    },
+    routeDistanceKm: 550,
+    destinationCountryCode: 'IN',
+    days: 3,
+    nights: 2,
+  })
+
+  const twoFoods = computeLivePlannerBudget({
+    form: {
+      destination: 'Goa, India',
+      travellers: 2,
+      budget: 15000,
+      originalTargetBudget: 15000,
+      accommodation: 'Budget Hotel',
+      transport: 'Train',
+      selectedExploreChoices: {
+        destinationKey: 'goa, india',
+        attractions: ['Fontainhas Heritage Quarter'],
+        foodPreferences: ['Street Food & Local Stalls', 'Chef & Fine Dining'],
+      },
+      interests: ['Fontainhas Heritage Quarter', 'Street Food & Local Stalls', 'Chef & Fine Dining'],
+    },
+    routeDistanceKm: 550,
+    destinationCountryCode: 'IN',
+    days: 3,
+    nights: 2,
+  })
+
+  const foodOne = oneFood.categories.find((c) => c.key === 'food')
+  const foodTwo = twoFoods.categories.find((c) => c.key === 'food')
+  assert.ok(foodTwo.midINR > foodOne.midINR)
+  assert.match(foodTwo.detail, /blended/)
+  // Blended average must be strictly less than sum of full-day totals
+  assert.ok(foodTwo.midINR < foodOne.midINR + 40000)
+
+  // Luxury group trip expands sliderMax beyond 150000
+  const luxury = computeLivePlannerBudget({
+    form: {
+      destination: 'Zurich, Switzerland',
+      travellers: 6,
+      budget: 50000,
+      originalTargetBudget: 50000,
+      accommodation: 'Resort',
+      transport: 'Direct Flight',
+      selectedTransportOption: { id: 'flight-biz', tabId: 'Flight' },
+    },
+    routeDistanceKm: 6500,
+    destinationCountryCode: 'CH',
+    days: 6,
+    nights: 5,
+  })
+  assert.ok(luxury.estimatedTotalINR > 150000)
+  assert.ok(luxury.sliderMax >= Math.min(1000000, luxury.estimatedTotalINR))
+  assert.ok(luxury.targetDiffINR > 0)
+})
+
