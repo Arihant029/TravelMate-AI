@@ -28,6 +28,7 @@ export function createSupabaseClientFromEnv({
 
   return createClient(url, anonKey, {
     auth: {
+      flowType: 'pkce',
       persistSession: true,
       autoRefreshToken: true,
       detectSessionInUrl: true,

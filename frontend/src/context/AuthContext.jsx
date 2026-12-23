@@ -32,33 +32,13 @@ export function AuthProvider({ children }) {
 
     const initSession = async () => {
       try {
-        const searchParams =
-          typeof window !== 'undefined'
-            ? new URLSearchParams(window.location.search)
-            : null
-        const authCode = searchParams?.get('code')
-
-        let { data } = await supabase.auth.getSession()
-
-        if (!data?.session && authCode) {
-          const exchanged = await supabase.auth.exchangeCodeForSession(authCode)
-          if (!exchanged.error && exchanged.data?.session) {
-            data = { session: exchanged.data.session }
-          }
-        }
-
-        if (authCode && typeof window !== 'undefined' && window.history?.replaceState) {
-          searchParams.delete('code')
-          searchParams.delete('state')
-          const nextSearch = searchParams.toString()
-          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
-          window.history.replaceState({}, document.title, cleanUrl)
-        }
-
+        const { data, error } = await supabase.auth.getSession()
+        if (error) throw error
         if (!active) return
         setSession(data?.session || null)
         setUser(data?.session?.user || null)
-      } catch {
+      } catch (error) {
+        console.error('Auth initialization failed:', error.message)
         if (!active) return
         setSession(null)
         setUser(null)
@@ -70,11 +50,13 @@ export function AuthProvider({ children }) {
     initSession()
 
     const { data: authListener } = supabase.auth.onAuthStateChange(
-      (_event, nextSession) => {
+      (event, nextSession) => {
         if (!active) return
         setSession(nextSession || null)
         setUser(nextSession?.user || null)
-        setLoading(false)
+        if (event !== 'INITIAL_SESSION') {
+          setLoading(false)
+        }
       },
     )
 
@@ -117,7 +99,7 @@ export function AuthProvider({ children }) {
       })
     }
 
-    const signInWithGoogle = async (redirectPath = '/') => {
+    const signInWithGoogle = async () => {
       if (!supabase) {
         return {
           data: null,
@@ -126,10 +108,6 @@ export function AuthProvider({ children }) {
           ),
         }
       }
-      const safePath =
-        typeof redirectPath === 'string' && redirectPath.startsWith('/')
-          ? redirectPath
-          : '/'
       const origin =
         typeof window !== 'undefined' && window.location?.origin
           ? window.location.origin
@@ -137,7 +115,7 @@ export function AuthProvider({ children }) {
       return supabase.auth.signInWithOAuth({
         provider: 'google',
         options: {
-          redirectTo: origin ? `${origin}${safePath}` : undefined,
+          redirectTo: origin ? `${origin}/` : undefined,
         },
       })
     }
