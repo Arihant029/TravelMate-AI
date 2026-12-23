@@ -32,7 +32,29 @@ export function AuthProvider({ children }) {
 
     const initSession = async () => {
       try {
-        const { data } = await supabase.auth.getSession()
+        const searchParams =
+          typeof window !== 'undefined'
+            ? new URLSearchParams(window.location.search)
+            : null
+        const authCode = searchParams?.get('code')
+
+        let { data } = await supabase.auth.getSession()
+
+        if (!data?.session && authCode) {
+          const exchanged = await supabase.auth.exchangeCodeForSession(authCode)
+          if (!exchanged.error && exchanged.data?.session) {
+            data = { session: exchanged.data.session }
+          }
+        }
+
+        if (authCode && typeof window !== 'undefined' && window.history?.replaceState) {
+          searchParams.delete('code')
+          searchParams.delete('state')
+          const nextSearch = searchParams.toString()
+          const cleanUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`
+          window.history.replaceState({}, document.title, cleanUrl)
+        }
+
         if (!active) return
         setSession(data?.session || null)
         setUser(data?.session?.user || null)
