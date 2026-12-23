@@ -1,4 +1,4 @@
-﻿import { Suspense, lazy } from 'react'
+import { Suspense, lazy } from 'react'
 import { Navigate, Route, Routes } from 'react-router-dom'
 import { Loader2 } from 'lucide-react'
 import { AuthProvider } from './context/AuthContext'
@@ -51,6 +51,16 @@ const AuthPage = lazy(() =>
     default: m.AuthPage,
   })),
 )
+const PrivacyPolicyPage = lazy(() =>
+  import('./pages/PrivacyPolicyPage').then((m) => ({
+    default: m.PrivacyPolicyPage,
+  })),
+)
+const TermsOfServicePage = lazy(() =>
+  import('./pages/TermsOfServicePage').then((m) => ({
+    default: m.TermsOfServicePage,
+  })),
+)
 
 function RouteLoadingFallback() {
   return (
@@ -100,6 +110,8 @@ export function App() {
             }
           />
           <Route path="/auth" element={<AuthPage />} />
+          <Route path="/privacy-policy" element={<PrivacyPolicyPage />} />
+          <Route path="/terms" element={<TermsOfServicePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
       </Suspense>

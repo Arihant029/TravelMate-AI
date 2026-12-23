@@ -1,4 +1,4 @@
-﻿import { Link, useLocation } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 
 const FOOTER_LINKS = [
   { label: 'How It Works', to: '/how-it-works' },
@@ -7,6 +7,8 @@ const FOOTER_LINKS = [
   { label: 'Explore', to: '/explore' },
   { label: 'AI Planner', to: '/planner' },
   { label: 'My Trips', to: '/my-trips' },
+  { label: 'Privacy Policy', to: '/privacy-policy' },
+  { label: 'Terms of Service', to: '/terms' },
 ]
 
 /**
