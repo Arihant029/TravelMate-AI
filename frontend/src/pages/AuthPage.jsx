@@ -32,6 +32,7 @@ export function AuthPage({ defaultMode = 'signin' }) {
     isConfigured,
     signInWithEmail,
     signUpWithEmail,
+    signInWithGoogle,
   } = useAuth()
 
   const initialMode =
@@ -41,6 +42,7 @@ export function AuthPage({ defaultMode = 'signin' }) {
 
   const [mode, setMode] = useState(initialMode)
   const [submitting, setSubmitting] = useState(false)
+  const [googleSubmitting, setGoogleSubmitting] = useState(false)
   const [authError, setAuthError] = useState('')
   const [authSuccess, setAuthSuccess] = useState('')
 
@@ -146,6 +148,23 @@ export function AuthPage({ defaultMode = 'signin' }) {
       setAuthError(err?.message || 'Unexpected error during registration.')
     } finally {
       setSubmitting(false)
+    }
+  }
+
+  const handleGoogleSignIn = async () => {
+    if (googleSubmitting || submitting) return
+    setAuthError('')
+    setAuthSuccess('')
+    setGoogleSubmitting(true)
+    try {
+      const { error } = await signInWithGoogle(redirectTo)
+      if (error) {
+        setAuthError(error.message || 'Unable to sign in with Google.')
+        setGoogleSubmitting(false)
+      }
+    } catch (err) {
+      setAuthError(err?.message || 'Unexpected error during Google sign in.')
+      setGoogleSubmitting(false)
     }
   }
 
@@ -318,9 +337,38 @@ export function AuthPage({ defaultMode = 'signin' }) {
                   Welcome back
                 </h2>
                 <p className="font-body text-body-sm text-dark-on-surface-variant">
-                  Sign in with your email and password to access your TravelMate AI
-                  account.
+                  Sign in with Google or your email and password to access your
+                  TravelMate AI account.
                 </p>
+              </div>
+
+              <button
+                type="button"
+                disabled={googleSubmitting || submitting || !isConfigured}
+                onClick={handleGoogleSignIn}
+                className="w-full py-2.5 px-4 rounded-full bg-dark-surface border border-dark-outline-variant hover:border-dark-accent text-dark-on-surface disabled:opacity-55 transition-colors inline-flex items-center justify-center gap-2.5 font-label text-label-md"
+              >
+                {googleSubmitting ? (
+                  <Loader2 className="w-4 h-4 animate-spin text-dark-accent" aria-hidden="true" />
+                ) : (
+                  <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M12 10.2v3.9h5.5c-.2 1.3-1.5 3.9-5.5 3.9-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.5 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.9 9.1-9.3 0-.6-.1-1.1-.2-1.6H12z"
+                    />
+                  </svg>
+                )}
+                <span>
+                  {googleSubmitting ? 'Redirecting to Google…' : 'Continue with Google'}
+                </span>
+              </button>
+
+              <div className="flex items-center gap-3">
+                <div className="h-px flex-1 bg-dark-outline-variant" />
+                <span className="font-mono text-[11px] uppercase text-dark-on-surface-variant">
+                  or email
+                </span>
+                <div className="h-px flex-1 bg-dark-outline-variant" />
               </div>
 
               <form onSubmit={handleSignIn} noValidate className="flex flex-col gap-4">

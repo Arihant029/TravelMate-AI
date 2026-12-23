@@ -95,6 +95,31 @@ export function AuthProvider({ children }) {
       })
     }
 
+    const signInWithGoogle = async (redirectPath = '/') => {
+      if (!supabase) {
+        return {
+          data: null,
+          error: new Error(
+            'Supabase authentication is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to frontend/.env.',
+          ),
+        }
+      }
+      const safePath =
+        typeof redirectPath === 'string' && redirectPath.startsWith('/')
+          ? redirectPath
+          : '/'
+      const origin =
+        typeof window !== 'undefined' && window.location?.origin
+          ? window.location.origin
+          : ''
+      return supabase.auth.signInWithOAuth({
+        provider: 'google',
+        options: {
+          redirectTo: origin ? `${origin}${safePath}` : undefined,
+        },
+      })
+    }
+
     const signOut = async () => {
       if (!supabase) return { error: null }
       const res = await supabase.auth.signOut()
@@ -115,6 +140,7 @@ export function AuthProvider({ children }) {
       initials: getInitials(user),
       signInWithEmail,
       signUpWithEmail,
+      signInWithGoogle,
       signOut,
     }
   }, [user, session, loading])
