@@ -1,4 +1,4 @@
-﻿
+
 # TravelMate AI
 
 
@@ -498,3 +498,11 @@ Built as an AI-powered full-stack travel planning portfolio project.
 ![My Trips](docs/screenshots/trips.png)
 
 
+
+## Phase 18: Live Travel & Road Routing Safeguards
+
+- **Feature Flags (Default Off):**
+  - `ENABLE_LIVE_TRAVEL=false` (backend) and `VITE_ENABLE_LIVE_TRAVEL=false` (frontend) gate RouteAnyDay live flight and hotel searches.
+  - `VITE_ENABLE_PUBLIC_OSRM=false` (frontend) gates public OSRM (`router.project-osrm.org`) road distance and duration lookups for Bus and Cab tabs.
+- **Estimated Fallbacks:** When live services are disabled, rate-limited, or quota-exhausted (`ROUTEANYDAY_DAILY_QUOTA=25`), TravelMate AI automatically falls back to deterministic estimated fares and Haversine distances, clearly labeled as `Estimated`.
+- **Provider Attribution & Limitations:** Live flight and hotel quotes are powered by RouteAnyDay (`routeanyday.com`) with `Live` / `Cached` freshness badges and external booking links. Road routing is powered by OSRM (OpenStreetMap). Indian trains, buses, and cabs use deterministic class-based estimates with official external booking links (IRCTC, redBus, Savaari).

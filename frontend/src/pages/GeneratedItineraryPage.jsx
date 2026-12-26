@@ -74,6 +74,32 @@ const SLOT_LABELS = [
 
 const CHART_COLORS = ['#79B8A1', '#A0A8AE', '#538272', '#E8E6E1', '#E3B36B']
 
+function formatFlightTimestamp(isoOrTime) {
+  const raw = String(isoOrTime || '').trim()
+  if (!raw) return ''
+  const parsed = new Date(raw)
+  if (!Number.isNaN(parsed.getTime()) && raw.includes('T')) {
+    return parsed.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  }
+  return raw
+}
+
+function getQuoteFreshnessLabel(offer) {
+  if (!offer) return ''
+  const observedMs = offer.observedAt ? new Date(offer.observedAt).getTime() : NaN
+  const ttlMs = Number(offer.ttlSeconds) > 0 ? Number(offer.ttlSeconds) * 1000 : 0
+  if (Number.isFinite(observedMs) && ttlMs > 0 && Date.now() - observedMs > ttlMs) {
+    return 'Selected · Quote Expired (Stale)'
+  }
+  return offer.isLive ? 'Selected · Live Quote' : 'Selected · Cached Quote'
+}
+
 export function GeneratedItineraryPage() {
   const navigate = useNavigate()
   const { user, loading: authLoading, isAuthenticated, isConfigured } = useAuth()
@@ -995,7 +1021,85 @@ export function GeneratedItineraryPage() {
                 </div>
               </div>
 
-              {itinerary.accommodationSuggestions.map((stay) => (
+              {sessionState?.form?.selectedStayOption?.isLiveOffer && (
+                <div className="p-4 rounded-md bg-dark-accent-container border border-dark-accent flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-lg text-dark-on-surface">
+                      {sessionState.form.selectedStayOption.name}
+                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono text-label-sm px-2 py-0.5 rounded-full border bg-dark-surface border-dark-accent/40 text-dark-accent">
+                        {getQuoteFreshnessLabel(sessionState.form.selectedStayOption)}
+                      </span>
+                    </div>
+                  </div>
+                  {sessionState.form.selectedStayOption.imageUrl && (
+                    <img
+                      src={sessionState.form.selectedStayOption.imageUrl}
+                      alt={sessionState.form.selectedStayOption.name}
+                      className="h-32 w-full object-cover rounded-sm"
+                      loading="lazy"
+                    />
+                  )}
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-label-sm text-dark-accent tabular-nums">
+                    <span>
+                      {sessionState.form.selectedStayOption.totalPriceINR != null
+                        ? `Quoted total: ${formatINR(sessionState.form.selectedStayOption.totalPriceINR)}`
+                        : 'Check price on provider'}
+                    </span>
+                    {sessionState.form.selectedStayOption.pricePerNightINR != null && (
+                      <>
+                        <span className="text-dark-on-surface-variant">·</span>
+                        <span>
+                          {formatINR(sessionState.form.selectedStayOption.pricePerNightINR)} / night
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <p className="font-body text-body-sm text-dark-on-surface-variant">
+                    {[
+                      sessionState.form.selectedStayOption.address,
+                      sessionState.form.selectedStayOption.stars != null
+                        ? `${sessionState.form.selectedStayOption.stars}★`
+                        : '',
+                      sessionState.form.selectedStayOption.rating != null
+                        ? `Rating ${sessionState.form.selectedStayOption.rating}`
+                        : '',
+                      sessionState.form.selectedStayOption.freeCancellation
+                        ? 'Free cancellation'
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  </p>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {sessionState.form.selectedStayOption.observedAt && (
+                      <span className="font-mono text-label-sm text-dark-on-surface-variant">
+                        Observed: {new Date(sessionState.form.selectedStayOption.observedAt).toLocaleString('en-IN')}
+                      </span>
+                    )}
+                    {sessionState.form.selectedStayOption.bookingUrl && (
+                      <a
+                        href={sessionState.form.selectedStayOption.bookingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-sm bg-dark-accent text-dark-on-accent font-label text-label-sm inline-flex items-center gap-1 hover:opacity-90"
+                      >
+                        Book Hotel
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {itinerary.accommodationSuggestions
+                .filter((stay) => {
+                  const selectedName = sessionState?.form?.selectedStayOption?.isLiveOffer
+                    ? String(sessionState.form.selectedStayOption.name || '').trim().toLowerCase()
+                    : ''
+                  return !selectedName || String(stay.name || '').trim().toLowerCase() !== selectedName
+                })
+                .map((stay) => (
                 <div
                   key={stay.name}
                   className="p-4 rounded-md bg-dark-surface border border-dark-outline-variant flex flex-col gap-2"
@@ -1042,7 +1146,79 @@ export function GeneratedItineraryPage() {
                 </h2>
               </div>
 
-              {itinerary.transportationSuggestions.map((transit, idx) => (
+              {sessionState?.form?.selectedTransportOption?.isLiveOffer && (
+                <div className="p-4 rounded-md bg-dark-accent-container border border-dark-accent flex flex-col gap-2.5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-label-lg text-dark-on-surface">
+                      {sessionState.form.selectedTransportOption.airlines?.length
+                        ? sessionState.form.selectedTransportOption.airlines.join(', ')
+                        : sessionState.form.selectedTransportOption.transportLabel}
+                    </span>
+                    <span className="font-mono text-label-sm px-2 py-0.5 rounded-full border bg-dark-surface border-dark-accent/40 text-dark-accent">
+                      {getQuoteFreshnessLabel(sessionState.form.selectedTransportOption)}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-3 font-mono text-label-sm text-dark-accent tabular-nums">
+                    <span>
+                      {sessionState.form.selectedTransportOption.totalPriceINR != null
+                        ? `Quoted total: ${formatINR(sessionState.form.selectedTransportOption.totalPriceINR)}`
+                        : 'Fare unavailable'}
+                    </span>
+                    <span className="text-dark-on-surface-variant">·</span>
+                    <span>
+                      {sessionState.form.selectedTransportOption.stops === 0
+                        ? 'Non-stop'
+                        : `${sessionState.form.selectedTransportOption.stops ?? 0} stop(s)`}
+                    </span>
+                    {sessionState.form.selectedTransportOption.carryOnIncluded && (
+                      <>
+                        <span className="text-dark-on-surface-variant">·</span>
+                        <span>Carry-on included</span>
+                      </>
+                    )}
+                  </div>
+                  {Array.isArray(sessionState.form.selectedTransportOption.legs) &&
+                    sessionState.form.selectedTransportOption.legs.length > 0 && (
+                      <div className="space-y-1 font-body text-body-sm text-dark-on-surface-variant">
+                        {sessionState.form.selectedTransportOption.legs.map((leg, i) => (
+                          <p key={`${leg.from}-${leg.to}-${i}`}>
+                            {i === 0 ? 'Outbound: ' : 'Return: '}
+                            {leg.from} → {leg.to}
+                            {leg.departure && leg.arrival
+                              ? ` (${formatFlightTimestamp(leg.departure)} – ${formatFlightTimestamp(leg.arrival)})`
+                              : ''}
+                          </p>
+                        ))}
+                      </div>
+                    )}
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                    {sessionState.form.selectedTransportOption.observedAt && (
+                      <span className="font-mono text-label-sm text-dark-on-surface-variant">
+                        Observed: {new Date(sessionState.form.selectedTransportOption.observedAt).toLocaleString('en-IN')}
+                      </span>
+                    )}
+                    {sessionState.form.selectedTransportOption.bookingUrl && (
+                      <a
+                        href={sessionState.form.selectedTransportOption.bookingUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="px-3 py-1.5 rounded-sm bg-dark-accent text-dark-on-accent font-label text-label-sm inline-flex items-center gap-1 hover:opacity-90"
+                      >
+                        Book Flight
+                      </a>
+                    )}
+                  </div>
+                </div>
+              )}
+
+              {itinerary.transportationSuggestions
+                .filter((transit) => {
+                  if (!sessionState?.form?.selectedTransportOption?.isLiveOffer) {
+                    return true
+                  }
+                  return !String(transit.mode || '').toLowerCase().includes('flight')
+                })
+                .map((transit, idx) => (
                 <div
                   key={`${transit.mode}-${idx}`}
                   className="p-4 rounded-md bg-dark-surface border border-dark-outline-variant flex flex-col gap-2"

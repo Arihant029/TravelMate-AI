@@ -1,4 +1,5 @@
-﻿import { useEffect, useRef, useState } from 'react'
+import { fetchRoadRoute } from '../services/routingService'
+import { useEffect, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { AlertCircle, CheckCircle2, Loader2, RefreshCw, Sparkles } from 'lucide-react'
 
@@ -358,12 +359,30 @@ function AiTripPlannerWorkspace({ initial }) {
   const isExactDistance = Boolean(
     departureCoords?.latitude && destinationCoords?.latitude,
   )
-  const routeDistanceKm = estimateRouteDistanceKm({
+  const [roadRoute, setRoadRoute] = useState(null)
+
+  const haversineDistanceKm = estimateRouteDistanceKm({
     departure: form.departure,
     destination: form.destination,
     departureCoords,
     destinationCoords,
   })
+  const routeDistanceKm = roadRoute?.distanceKm || haversineDistanceKm
+
+  useEffect(() => {
+    if (!departureCoords || !destinationCoords) {
+      return undefined
+    }
+    const controller = new AbortController()
+    fetchRoadRoute(departureCoords, destinationCoords, {
+      signal: controller.signal,
+    }).then((result) => {
+      if (!controller.signal.aborted) {
+        setRoadRoute(result)
+      }
+    })
+    return () => controller.abort()
+  }, [departureCoords, destinationCoords])
 
   const days = calculateTripDays(form.startDate, form.endDate)
   const nights = calculateTripNights(form.startDate, form.endDate)
@@ -543,8 +562,59 @@ function AiTripPlannerWorkspace({ initial }) {
         modeValue: card.modeValue,
         transportLabel: card.transportLabel,
         pricingBasis: card.pricingBasis,
+        isLiveOffer: Boolean(card.isLiveOffer),
+        totalPriceINR: card.isLiveOffer ? card.totalPriceINR : null,
+        airlines: card.isLiveOffer ? card.airlines || [] : undefined,
+        stops: card.isLiveOffer ? card.stops ?? 0 : undefined,
+        durationMinutes: card.isLiveOffer ? card.durationMinutes ?? 0 : undefined,
+        carryOnIncluded: card.isLiveOffer ? Boolean(card.carryOnIncluded) : undefined,
+        legs: card.isLiveOffer ? card.legs || [] : undefined,
+        bookingUrl: card.isLiveOffer ? card.bookingUrl || '' : undefined,
+        observedAt: card.isLiveOffer ? card.observedAt || '' : undefined,
+        ttlSeconds: card.isLiveOffer ? card.ttlSeconds ?? 1800 : undefined,
+        isLive: card.isLiveOffer ? Boolean(card.isLive) : undefined,
+        cached: card.isLiveOffer ? Boolean(card.cached) : undefined,
         routeKey,
       },
+    })
+  }
+
+  const handleSelectStayCard = (stayOption) => {
+    touchedFieldsRef.current.add('accommodation')
+    if (!stayOption) {
+      syncFormWithLiveEstimate({
+        ...form,
+        originalTargetBudget: form.originalTargetBudget ?? form.budget,
+        accommodation: 'AI Recommended',
+        selectedStayOption: null,
+      })
+      return
+    }
+
+    syncFormWithLiveEstimate({
+      ...form,
+      originalTargetBudget: form.originalTargetBudget ?? form.budget,
+      accommodation: stayOption.name || 'AI Recommended',
+      selectedStayOption: stayOption.isLiveOffer
+        ? {
+            id: stayOption.id,
+            name: stayOption.name,
+            isLiveOffer: true,
+            totalPriceINR: stayOption.totalPriceINR ?? null,
+            pricePerNightINR: stayOption.pricePerNightINR ?? null,
+            address: stayOption.address || '',
+            stars: stayOption.stars ?? null,
+            rating: stayOption.rating ?? null,
+            freeCancellation: Boolean(stayOption.freeCancellation),
+            imageUrl: stayOption.imageUrl || '',
+            bookingUrl: stayOption.bookingUrl || '',
+            observedAt: stayOption.observedAt || '',
+            ttlSeconds: stayOption.ttlSeconds ?? 3600,
+            isLive: Boolean(stayOption.isLive),
+            cached: Boolean(stayOption.cached),
+            searchKey: stayOption.searchKey || '',
+          }
+        : null,
     })
   }
 
@@ -819,12 +889,14 @@ function AiTripPlannerWorkspace({ initial }) {
               errors={errors}
               isGenerating={isGenerating}
               routeDistanceKm={routeDistanceKm}
+              roadRoute={roadRoute}
               isExactDistance={isExactDistance}
               destinationCountryCode={destinationCoords?.countryCode || ''}
               destinationPreviewImage={preview.image || ''}
               liveBudget={liveBudget}
               onFieldChange={handleFieldChange}
               onSelectTransportCard={handleSelectTransportCard}
+              onSelectStayCard={handleSelectStayCard}
               onToggleAttraction={handleToggleAttraction}
               onToggleFoodPreference={handleToggleFoodPreference}
               onResetExploreFood={handleResetExploreFood}

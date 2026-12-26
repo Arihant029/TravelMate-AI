@@ -1,12 +1,16 @@
-﻿import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
+  AlertCircle,
   Bus,
   Calendar,
   Car,
   Check,
+  ExternalLink,
+  Loader2,
   LocateFixed,
   MapPin,
   Plane,
+  RefreshCw,
   Sparkles,
   TrainFront,
   Users,
@@ -32,12 +36,43 @@ import {
   buildTransportFareCards,
   getDefaultTransportTab,
 } from '../../utils/transportOptions'
+import { resolveCityToIata } from '../../utils/iataResolver'
+import {
+  searchLiveFlightsApi,
+  searchLiveHotelsApi,
+} from '../../services/liveTravelService'
+import { formatRouteDuration } from '../../services/routingService'
 
 const TRANSPORT_ICONS = {
   Train: TrainFront,
   Flight: Plane,
   Bus,
   Cab: Car,
+}
+
+function formatFlightTimestamp(isoOrTime) {
+  const raw = String(isoOrTime || '').trim()
+  if (!raw) return ''
+  const parsed = new Date(raw)
+  if (!Number.isNaN(parsed.getTime()) && raw.includes('T')) {
+    return parsed.toLocaleString('en-IN', {
+      day: 'numeric',
+      month: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hour12: false,
+    })
+  }
+  return raw
+}
+
+function formatLegSummary(leg) {
+  if (!leg) return ''
+  const dep = formatFlightTimestamp(leg.departure)
+  const arr = formatFlightTimestamp(leg.arrival)
+  const route = leg.from && leg.to ? `${leg.from}→${leg.to} ` : ''
+  if (dep && arr) return `${route}${dep} – ${arr}`
+  return route.trim()
 }
 
 /**
@@ -51,12 +86,14 @@ export function TripParametersForm({
   errors,
   isGenerating,
   routeDistanceKm = 550,
+  roadRoute = null,
   isExactDistance = false,
   destinationCountryCode = '',
   destinationPreviewImage = '',
   liveBudget = null,
   onFieldChange,
   onSelectTransportCard,
+  onSelectStayCard,
   onToggleAttraction,
   onToggleFoodPreference,
   onResetExploreFood,
@@ -67,7 +104,223 @@ export function TripParametersForm({
     getDefaultTransportTab(form.selectedTransportOption?.tabId || form.transport),
   )
   const [failedStayImages, setFailedStayImages] = useState({})
+  const [failedLiveHotelImages, setFailedLiveHotelImages] = useState({})
   const [failedExploreImages, setFailedExploreImages] = useState({})
+
+  const flightSearchKey = `${form.departure}|${form.destination}|${form.startDate}|${form.endDate}|${form.travellers}`
+  const [liveFlightState, setLiveFlightState] = useState({
+    key: '',
+    data: null,
+    loading: false,
+    error: '',
+    quotaExhausted: false,
+  })
+  const liveFlightReqIdRef = useRef(0)
+  const liveFlightAbortRef = useRef(null)
+
+  const liveFlights = liveFlightState.key === flightSearchKey ? liveFlightState.data : null
+  const liveFlightLoading = liveFlightState.key === flightSearchKey && liveFlightState.loading
+  const liveFlightError = liveFlightState.key === flightSearchKey ? liveFlightState.error : ''
+  const liveFlightQuotaExhausted =
+    liveFlightState.key === flightSearchKey && liveFlightState.quotaExhausted
+
+  const hotelSearchKey = `${form.destination}|${form.startDate}|${form.endDate}|${form.travellers}`
+  const [liveHotelState, setLiveHotelState] = useState({
+    key: '',
+    data: null,
+    loading: false,
+    error: '',
+    quotaExhausted: false,
+  })
+  const liveHotelReqIdRef = useRef(0)
+  const liveHotelAbortRef = useRef(null)
+
+  const liveHotels = liveHotelState.key === hotelSearchKey ? liveHotelState.data : null
+  const liveHotelLoading = liveHotelState.key === hotelSearchKey && liveHotelState.loading
+  const liveHotelError = liveHotelState.key === hotelSearchKey ? liveHotelState.error : ''
+  const liveHotelQuotaExhausted =
+    liveHotelState.key === hotelSearchKey && liveHotelState.quotaExhausted
+
+  const originIata = resolveCityToIata(form.departure)
+  const destinationIata = resolveCityToIata(form.destination)
+
+  useEffect(() => {
+    liveFlightReqIdRef.current += 1
+    if (liveFlightAbortRef.current) {
+      liveFlightAbortRef.current.abort()
+      liveFlightAbortRef.current = null
+    }
+  }, [flightSearchKey])
+
+  useEffect(() => {
+    liveHotelReqIdRef.current += 1
+    if (liveHotelAbortRef.current) {
+      liveHotelAbortRef.current.abort()
+      liveHotelAbortRef.current = null
+    }
+  }, [hotelSearchKey])
+
+  useEffect(
+    () => () => {
+      if (liveFlightAbortRef.current) {
+        liveFlightAbortRef.current.abort()
+      }
+      if (liveHotelAbortRef.current) {
+        liveHotelAbortRef.current.abort()
+      }
+    },
+    [],
+  )
+
+  const handleSearchLiveFlights = async () => {
+    if (!originIata || !destinationIata) {
+      setLiveFlightState({
+        key: flightSearchKey,
+        data: null,
+        loading: false,
+        error:
+          'Enter a supported departure and destination city (e.g. Mumbai, Delhi, Goa) to search live flights.',
+        quotaExhausted: false,
+      })
+      return
+    }
+    if (!form.startDate) {
+      setLiveFlightState({
+        key: flightSearchKey,
+        data: null,
+        loading: false,
+        error: 'Select a departure date first.',
+        quotaExhausted: false,
+      })
+      return
+    }
+
+    if (liveFlightAbortRef.current) {
+      liveFlightAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    liveFlightAbortRef.current = controller
+    const reqId = ++liveFlightReqIdRef.current
+    const activeKey = flightSearchKey
+
+    setLiveFlightState({
+      key: activeKey,
+      data: liveFlights,
+      loading: true,
+      error: '',
+      quotaExhausted: false,
+    })
+
+    try {
+      const data = await searchLiveFlightsApi(
+        {
+          origin: originIata,
+          destination: destinationIata,
+          departureDate: form.startDate,
+          ...(form.endDate ? { returnDate: form.endDate } : {}),
+          adults: Math.max(1, Number(form.travellers) || 1),
+          cabin: 'economy',
+          limit: 5,
+        },
+        { signal: controller.signal },
+      )
+      if (reqId !== liveFlightReqIdRef.current) return
+      setLiveFlightState({
+        key: activeKey,
+        data,
+        loading: false,
+        error: '',
+        quotaExhausted: false,
+      })
+    } catch (err) {
+      if (err?.name === 'AbortError' || reqId !== liveFlightReqIdRef.current) {
+        return
+      }
+      setLiveFlightState({
+        key: activeKey,
+        data: null,
+        loading: false,
+        error:
+          err?.message ||
+          'Unable to fetch live flights. Showing estimated options instead.',
+        quotaExhausted: err?.code === 'LIVE_PROVIDER_QUOTA_EXHAUSTED',
+      })
+    }
+  }
+
+  const handleSearchLiveHotels = async () => {
+    const location = String(form.destination || '').trim()
+    if (!location) {
+      setLiveHotelState({
+        key: hotelSearchKey,
+        data: null,
+        loading: false,
+        error: 'Enter a destination first to search live hotels.',
+        quotaExhausted: false,
+      })
+      return
+    }
+    if (!form.startDate || !form.endDate) {
+      setLiveHotelState({
+        key: hotelSearchKey,
+        data: null,
+        loading: false,
+        error: 'Select both check-in and check-out dates first.',
+        quotaExhausted: false,
+      })
+      return
+    }
+
+    if (liveHotelAbortRef.current) {
+      liveHotelAbortRef.current.abort()
+    }
+    const controller = new AbortController()
+    liveHotelAbortRef.current = controller
+    const reqId = ++liveHotelReqIdRef.current
+    const activeKey = hotelSearchKey
+
+    setLiveHotelState({
+      key: activeKey,
+      data: liveHotels,
+      loading: true,
+      error: '',
+      quotaExhausted: false,
+    })
+
+    try {
+      const data = await searchLiveHotelsApi(
+        {
+          location,
+          checkIn: form.startDate,
+          checkOut: form.endDate,
+          guests: Math.max(1, Number(form.travellers) || 1),
+          limit: 5,
+        },
+        { signal: controller.signal },
+      )
+      if (reqId !== liveHotelReqIdRef.current) return
+      setLiveHotelState({
+        key: activeKey,
+        data,
+        loading: false,
+        error: '',
+        quotaExhausted: false,
+      })
+    } catch (err) {
+      if (err?.name === 'AbortError' || reqId !== liveHotelReqIdRef.current) {
+        return
+      }
+      setLiveHotelState({
+        key: activeKey,
+        data: null,
+        loading: false,
+        error:
+          err?.message ||
+          'Unable to fetch live hotels. Showing estimated options instead.',
+        quotaExhausted: err?.code === 'LIVE_PROVIDER_QUOTA_EXHAUSTED',
+      })
+    }
+  }
 
   const days = calculateTripDays(form.startDate, form.endDate)
   const nights = calculateTripNights(form.startDate, form.endDate)
@@ -300,6 +553,13 @@ export function TripParametersForm({
             <span className="font-mono text-label-sm px-2 py-0.5 rounded-full bg-dark-surface border border-dark-outline-variant text-dark-accent">
               {form.transport}
             </span>
+            {activeTransportTab !== 'Flight' && (
+              <span className="font-mono text-label-sm px-2 py-0.5 rounded-full bg-dark-surface border border-dark-outline-variant text-dark-on-surface-variant">
+                {(activeTransportTab === 'Bus' || activeTransportTab === 'Cab') && roadRoute?.distanceKm
+                  ? `Road: ${roadRoute.distanceKm} km · ${formatRouteDuration(roadRoute.durationMinutes)}`
+                  : `~${Math.round(routeDistanceKm)} km est.`}
+              </span>
+            )}
           </div>
 
           {form.transport !== 'AI Recommended' && (
@@ -344,6 +604,200 @@ export function TripParametersForm({
             )
           })}
         </div>
+
+        {/* Live Flight Search Bar (Flight tab only, when enabled) */}
+        {activeTransportTab === 'Flight' &&
+          import.meta.env?.VITE_ENABLE_LIVE_TRAVEL === 'true' && (
+          <div className="space-y-2.5 p-3 rounded-md bg-dark-surface border border-dark-outline-variant">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-label text-label-md text-dark-on-surface">
+                  Live Flight Fares
+                </span>
+                {originIata && destinationIata ? (
+                  <span className="px-2 py-0.5 rounded-sm bg-dark-surface-container-high font-label text-label-sm text-dark-accent">
+                    {originIata} → {destinationIata}
+                  </span>
+                ) : (
+                  <span className="font-body text-body-xs text-dark-on-surface-variant">
+                    IATA route unavailable for current cities
+                  </span>
+                )}
+                {liveFlights?.meta && (
+                  <span
+                    className={`px-2 py-0.5 rounded-sm font-label text-label-sm ${
+                      liveFlights.meta.isLive
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                    }`}
+                  >
+                    {liveFlights.meta.isLive ? 'Live' : 'Cached'}
+                  </span>
+                )}
+              </div>
+
+              <button
+                type="button"
+                onClick={handleSearchLiveFlights}
+                disabled={liveFlightLoading || !originIata || !destinationIata || !form.startDate}
+                className="px-3 py-1.5 rounded-sm bg-dark-accent text-dark-on-accent font-label text-label-sm inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
+              >
+                {liveFlightLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                    Searching...
+                  </>
+                ) : (
+                  <>
+                    <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                    Search Live Flights
+                  </>
+                )}
+              </button>
+            </div>
+
+            {liveFlightError && (
+              <div
+                role="alert"
+                className={`flex items-start gap-2 p-2.5 rounded-sm border text-body-xs font-body ${
+                  liveFlightQuotaExhausted
+                    ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                    : 'bg-dark-warning/10 border-dark-warning/30 text-dark-warning'
+                }`}
+              >
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <span>{liveFlightError}</span>
+              </div>
+            )}
+
+            {liveFlights?.results?.length > 0 && (
+              <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+                {liveFlights.results.map((offer) => {
+                  const isSelected = selectedCardId === offer.id
+                  const airlineLabel = offer.airlines?.length
+                    ? offer.airlines.join(', ')
+                    : 'Flight'
+                  const firstLeg = offer.legs?.[0]
+                  const returnLeg = offer.legs?.[1]
+                  const outboundLabel =
+                    formatLegSummary(firstLeg) ||
+                    `${offer.durationMinutes || 0} min`
+                  const returnLabel = formatLegSummary(returnLeg)
+                  const stopsLabel =
+                    offer.stops === 0
+                      ? 'Non-stop'
+                      : `${offer.stops} stop${offer.stops > 1 ? 's' : ''}`
+
+                  return (
+                    <div
+                      key={offer.id}
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelected}
+                      onClick={() =>
+                        onSelectTransportCard?.({
+                          id: offer.id,
+                          tabId: 'Flight',
+                          transportLabel: `${airlineLabel} (${stopsLabel})`,
+                          isLiveOffer: true,
+                          totalPriceINR: offer.priceINR,
+                          airlines: offer.airlines,
+                          stops: offer.stops,
+                          durationMinutes: offer.durationMinutes,
+                          carryOnIncluded: offer.carryOnIncluded,
+                          legs: offer.legs,
+                          bookingUrl: offer.bookingUrl,
+                          observedAt: liveFlights?.meta?.observedAt || '',
+                          ttlSeconds: liveFlights?.meta?.ttlSeconds ?? 1800,
+                          isLive: Boolean(liveFlights?.meta?.isLive),
+                          cached: Boolean(liveFlights?.meta?.cached),
+                        })
+                      }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          onSelectTransportCard?.({
+                            id: offer.id,
+                            tabId: 'Flight',
+                            transportLabel: `${airlineLabel} (${stopsLabel})`,
+                            isLiveOffer: true,
+                            totalPriceINR: offer.priceINR,
+                            airlines: offer.airlines,
+                            stops: offer.stops,
+                            durationMinutes: offer.durationMinutes,
+                            carryOnIncluded: offer.carryOnIncluded,
+                            legs: offer.legs,
+                            bookingUrl: offer.bookingUrl,
+                            observedAt: liveFlights?.meta?.observedAt || '',
+                            ttlSeconds: liveFlights?.meta?.ttlSeconds ?? 1800,
+                            isLive: Boolean(liveFlights?.meta?.isLive),
+                            cached: Boolean(liveFlights?.meta?.cached),
+                          })
+                        }
+                      }}
+                      className={`min-w-[235px] max-w-[255px] shrink-0 snap-start p-3 rounded-md border text-left transition-colors cursor-pointer flex flex-col justify-between gap-2 ${
+                        isSelected
+                          ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                          : 'bg-dark-surface-container border-dark-outline-variant text-dark-on-surface hover:border-dark-outline'
+                      }`}
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-label text-label-md truncate">
+                            {airlineLabel}
+                          </span>
+                          <span className="px-1.5 py-0.5 rounded-sm bg-dark-surface text-dark-on-surface-variant font-label text-label-sm shrink-0">
+                            {stopsLabel}
+                          </span>
+                        </div>
+                        <p className="font-body text-body-xs text-dark-on-surface-variant truncate">
+                          {outboundLabel}
+                        </p>
+                        {returnLabel && (
+                          <p className="font-body text-body-xs text-dark-on-surface-variant truncate">
+                            Return: {returnLabel}
+                          </p>
+                        )}
+                        <p className="font-body text-body-xs text-dark-on-surface-variant">
+                          {offer.carryOnIncluded ? 'Carry-on included' : 'Check baggage'}
+                        </p>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 pt-1 border-t border-dark-outline-variant/60">
+                        <div>
+                          <p className="font-label text-label-lg text-dark-accent">
+                            {offer.priceINR != null ? formatINR(offer.priceINR) : 'Fare N/A'}
+                          </p>
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            Total INR
+                          </p>
+                        </div>
+                        {offer.bookingUrl && (
+                          <a
+                            href={offer.bookingUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            onClick={(e) => e.stopPropagation()}
+                            className="px-2.5 py-1 rounded-sm border border-dark-outline-variant bg-dark-surface text-dark-on-surface hover:border-dark-accent font-label text-label-sm inline-flex items-center gap-1"
+                          >
+                            Book
+                            <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                          </a>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+
+            {liveFlights?.results?.length === 0 && !liveFlightError && (
+              <p className="font-body text-body-xs text-dark-on-surface-variant">
+                No live flights found for this route. Showing estimated options below.
+              </p>
+            )}
+          </div>
+        )}
 
         {/* Horizontally Scrollable Fare Cards (Budget -> Premium) */}
         <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
@@ -400,6 +854,18 @@ export function TripParametersForm({
                       Group ({form.travellers}): {card.totalPriceLabel}
                     </p>
                   ) : null}
+                  {card.officialBookingUrl && (
+                    <a
+                      href={card.officialBookingUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={(e) => e.stopPropagation()}
+                      className="mt-1 inline-flex items-center gap-1 font-label text-label-sm text-dark-accent hover:underline"
+                    >
+                      {card.bookingProviderLabel}
+                      <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                    </a>
+                  )}
                 </div>
               </button>
             )
@@ -432,7 +898,7 @@ export function TripParametersForm({
           {form.accommodation !== 'AI Recommended' && (
             <button
               type="button"
-              onClick={() => onFieldChange('accommodation', 'AI Recommended')}
+              onClick={() => onSelectStayCard?.(null)}
               className="font-label text-label-sm text-dark-on-surface-variant hover:text-dark-accent transition-colors inline-flex items-center gap-1"
             >
               <Sparkles className="w-3.5 h-3.5" aria-hidden="true" />
@@ -441,17 +907,225 @@ export function TripParametersForm({
           )}
         </div>
 
+        {/* Live Hotel Search Bar (when enabled) */}
+        {import.meta.env?.VITE_ENABLE_LIVE_TRAVEL === 'true' && (
+        <div className="space-y-2.5 p-3 rounded-md bg-dark-surface border border-dark-outline-variant">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="font-label text-label-md text-dark-on-surface">
+                Live Hotel Rates
+              </span>
+              {liveHotels?.meta && (
+                <span
+                  className={`px-2 py-0.5 rounded-sm font-label text-label-sm ${
+                    liveHotels.meta.isLive
+                      ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                      : 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                  }`}
+                >
+                  {liveHotels.meta.isLive ? 'Live' : 'Cached'}
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={handleSearchLiveHotels}
+              disabled={
+                liveHotelLoading ||
+                !String(form.destination || '').trim() ||
+                !form.startDate ||
+                !form.endDate
+              }
+              className="px-3 py-1.5 rounded-sm bg-dark-accent text-dark-on-accent font-label text-label-sm inline-flex items-center gap-1.5 disabled:opacity-50 disabled:cursor-not-allowed hover:opacity-90 transition-opacity"
+            >
+              {liveHotelLoading ? (
+                <>
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" aria-hidden="true" />
+                  Searching...
+                </>
+              ) : (
+                <>
+                  <RefreshCw className="w-3.5 h-3.5" aria-hidden="true" />
+                  Search Live Hotels
+                </>
+              )}
+            </button>
+          </div>
+
+          {liveHotelError && (
+            <div
+              role="alert"
+              className={`flex items-start gap-2 p-2.5 rounded-sm border text-body-xs font-body ${
+                liveHotelQuotaExhausted
+                  ? 'bg-amber-500/10 border-amber-500/30 text-amber-200'
+                  : 'bg-dark-warning/10 border-dark-warning/30 text-dark-warning'
+              }`}
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{liveHotelError}</span>
+            </div>
+          )}
+
+          {liveHotels?.results?.length > 0 && (
+            <div className="flex gap-3 overflow-x-auto pb-1 snap-x">
+              {liveHotels.results.map((offer) => {
+                const isSelected =
+                  form.selectedStayOption?.id === offer.id &&
+                  form.selectedStayOption?.searchKey === hotelSearchKey
+                const imgFailed = Boolean(failedLiveHotelImages[offer.id])
+                const totalINR =
+                  offer.totalPriceINR ??
+                  (offer.pricePerNightINR != null
+                    ? offer.pricePerNightINR * Math.max(1, nights)
+                    : null)
+
+                const selectHotel = () => {
+                  onSelectStayCard?.({
+                    id: offer.id,
+                    name: offer.name,
+                    isLiveOffer: true,
+                    totalPriceINR: totalINR,
+                    pricePerNightINR: offer.pricePerNightINR,
+                    address: offer.address,
+                    stars: offer.stars,
+                    rating: offer.rating,
+                    freeCancellation: offer.freeCancellation,
+                    imageUrl: offer.imageUrl,
+                    bookingUrl: offer.bookingUrl,
+                    observedAt: liveHotels?.meta?.observedAt || '',
+                    ttlSeconds: liveHotels?.meta?.ttlSeconds ?? 3600,
+                    isLive: Boolean(liveHotels?.meta?.isLive),
+                    cached: Boolean(liveHotels?.meta?.cached),
+                    searchKey: hotelSearchKey,
+                  })
+                }
+
+                return (
+                  <div
+                    key={offer.id}
+                    role="button"
+                    tabIndex={0}
+                    aria-pressed={isSelected}
+                    onClick={selectHotel}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        selectHotel()
+                      }
+                    }}
+                    className={`min-w-[240px] max-w-[260px] shrink-0 snap-start rounded-md border overflow-hidden text-left transition-colors cursor-pointer flex flex-col justify-between ${
+                      isSelected
+                        ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'
+                        : 'bg-dark-surface-container border-dark-outline-variant text-dark-on-surface hover:border-dark-outline'
+                    }`}
+                  >
+                    <div>
+                      <div className="relative h-24 w-full bg-dark-surface-secondary overflow-hidden">
+                        {offer.imageUrl && !imgFailed ? (
+                          <img
+                            src={offer.imageUrl}
+                            alt={offer.name}
+                            loading="lazy"
+                            onError={() =>
+                              setFailedLiveHotelImages((prev) => ({
+                                ...prev,
+                                [offer.id]: true,
+                              }))
+                            }
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="h-full w-full flex items-center justify-center text-body-xs text-dark-on-surface-variant">
+                            No photo available
+                          </div>
+                        )}
+                        {offer.freeCancellation && (
+                          <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded-sm bg-emerald-950/85 text-emerald-300 font-label text-label-sm">
+                            Free cancellation
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="p-2.5 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <span className="font-label text-label-md line-clamp-1">
+                            {offer.name}
+                          </span>
+                          {offer.stars != null && (
+                            <span className="font-label text-label-sm text-dark-accent shrink-0">
+                              {offer.stars}★
+                            </span>
+                          )}
+                        </div>
+                        {offer.address && (
+                          <p className="font-body text-body-xs text-dark-on-surface-variant truncate">
+                            {offer.address}
+                          </p>
+                        )}
+                        {offer.rating != null && (
+                          <p className="font-body text-body-xs text-dark-on-surface-variant">
+                            Rating: {offer.rating}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="px-2.5 pb-2.5 pt-1.5 border-t border-dark-outline-variant/60 flex items-center justify-between gap-2">
+                      <div>
+                        <p className="font-label text-label-lg text-dark-accent">
+                          {totalINR != null ? formatINR(totalINR) : 'Check price'}
+                        </p>
+                        <p className="font-body text-body-xs text-dark-on-surface-variant">
+                          {offer.pricePerNightINR != null
+                            ? `${formatINR(offer.pricePerNightINR)}/night`
+                            : 'Total INR'}
+                        </p>
+                      </div>
+                      {offer.bookingUrl && (
+                        <a
+                          href={offer.bookingUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          className="px-2.5 py-1 rounded-sm border border-dark-outline-variant bg-dark-surface text-dark-on-surface hover:border-dark-accent font-label text-label-sm inline-flex items-center gap-1"
+                        >
+                          Book
+                          <ExternalLink className="w-3 h-3" aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          )}
+
+          {liveHotels?.results?.length === 0 && !liveHotelError && (
+            <p className="font-body text-body-xs text-dark-on-surface-variant">
+              No live hotels found for these dates. Showing estimated options below.
+            </p>
+          )}
+        </div>
+        )}
+
         {/* Horizontally Scrollable Stay Cards (Hostel -> Resort) */}
         <div className="flex gap-3 overflow-x-auto pb-2 snap-x">
           {stayCards.map((card) => {
-            const active = form.accommodation === card.name
+            const isLiveStaySelected = Boolean(
+              form.selectedStayOption?.isLiveOffer &&
+                form.selectedStayOption?.searchKey === hotelSearchKey,
+            )
+            const active = !isLiveStaySelected && form.accommodation === card.name
             const imgFailed = Boolean(failedStayImages[card.id])
             return (
               <button
                 key={card.id}
                 type="button"
                 aria-pressed={active}
-                onClick={() => onFieldChange('accommodation', card.name)}
+                onClick={() =>
+                  onSelectStayCard?.({ name: card.name, isLiveOffer: false })
+                }
                 className={`min-w-[225px] max-w-[245px] shrink-0 snap-start rounded-md border overflow-hidden text-left transition-colors flex flex-col justify-between ${
                   active
                     ? 'bg-dark-accent-container border-dark-accent text-dark-on-surface'

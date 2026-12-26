@@ -1,4 +1,4 @@
-﻿import {
+import {
   buildExploreAttractionCards,
   buildFoodPreferenceCards,
 } from './exploreFoodOptions.js'
@@ -39,7 +39,16 @@ export function computeLivePlannerBudget({
   let transportLabel = form.transport || 'AI Recommended'
   let transportIsAi = false
 
-  if (form.selectedTransportOption?.id) {
+  if (
+    form.selectedTransportOption?.isLiveOffer &&
+    Number.isFinite(Number(form.selectedTransportOption.totalPriceINR)) &&
+    Number(form.selectedTransportOption.totalPriceINR) > 0
+  ) {
+    const liveTotal = Math.round(Number(form.selectedTransportOption.totalPriceINR))
+    transportMin = liveTotal
+    transportMax = liveTotal
+    transportLabel = `${form.selectedTransportOption.transportLabel || 'Live Flight'} (Quoted)`
+  } else if (form.selectedTransportOption?.id) {
     const tabCards = buildTransportFareCards({
       tabId:
         form.selectedTransportOption.tabId ||
@@ -80,24 +89,41 @@ export function computeLivePlannerBudget({
   const transportMid = midpoint(transportMin, transportMax)
 
   // 2. Stays estimate
-  const stayCards = buildStayFareCards({
-    destination: form.destination,
-    countryCode: destinationCountryCode,
-    nights: safeNights,
-    travellers: safeTravellers,
-  })
+  let staysMin = 0
+  let staysMax = 0
+  let staysLabel = form.accommodation || 'AI Recommended'
   const stayIsAi =
     !form.accommodation || form.accommodation === 'AI Recommended'
-  const matchedStay = stayIsAi
-    ? stayCards.find((c) => c.name === 'Budget Hotel') || stayCards[1] || stayCards[0]
-    : stayCards.find((c) => c.name === form.accommodation) || stayCards[1]
 
-  const staysMin = matchedStay.totalMin
-  const staysMax = matchedStay.totalMax
+  if (
+    form.selectedStayOption?.isLiveOffer &&
+    Number.isFinite(Number(form.selectedStayOption.totalPriceINR)) &&
+    Number(form.selectedStayOption.totalPriceINR) > 0
+  ) {
+    const liveStayTotal = Math.round(Number(form.selectedStayOption.totalPriceINR))
+    staysMin = liveStayTotal
+    staysMax = liveStayTotal
+    staysLabel = `${form.selectedStayOption.name || form.accommodation || 'Live Hotel'} (Quoted)`
+  } else {
+    const stayCards = buildStayFareCards({
+      destination: form.destination,
+      countryCode: destinationCountryCode,
+      nights: safeNights,
+      travellers: safeTravellers,
+    })
+    const matchedStay = stayIsAi
+      ? stayCards.find((c) => c.name === 'Budget Hotel') || stayCards[1] || stayCards[0]
+      : stayCards.find((c) => c.name === form.accommodation) || stayCards[1]
+
+    staysMin = matchedStay.totalMin
+    staysMax = matchedStay.totalMax
+    staysLabel = form.selectedStayOption?.isLiveOffer
+      ? `${form.selectedStayOption.name || 'Live Hotel'} (Estimated)`
+      : stayIsAi
+        ? `AI Recommended (~${matchedStay.name})`
+        : matchedStay.name
+  }
   const staysMid = midpoint(staysMin, staysMax)
-  const staysLabel = stayIsAi
-    ? `AI Recommended (~${matchedStay.name})`
-    : matchedStay.name
 
   // 3. Attractions estimate (multi-select sum, or modest AI Recommended sightseeing allowance)
   const attractionCards = buildExploreAttractionCards({

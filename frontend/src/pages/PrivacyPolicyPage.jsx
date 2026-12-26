@@ -82,9 +82,15 @@ export function PrivacyPolicyPage() {
                 owner-only Row Level Security (RLS).
               </li>
               <li>
-                <strong className="text-dark-on-surface">Open-Meteo, OpenStreetMap Nominatim &amp; Wikimedia:</strong>{' '}
+                <strong className="text-dark-on-surface">Open-Meteo, OpenStreetMap Nominatim, OSRM &amp; Wikimedia:</strong>{' '}
                 Used for destination geocoding, weather forecasts, interactive map
-                pins, and destination photography.
+                pins, optional road distance/duration estimates, and destination photography.
+              </li>
+              <li>
+                <strong className="text-dark-on-surface">RouteAnyDay (Optional Live Search):</strong>{' '}
+                When enabled, processes non-personal route, date, and guest-count
+                queries to retrieve live flight and hotel quotes with external
+                booking links.
               </li>
             </ul>
           </section>

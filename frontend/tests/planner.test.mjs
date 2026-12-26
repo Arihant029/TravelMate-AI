@@ -1,4 +1,4 @@
-﻿import test from 'node:test'
+import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   addDaysISO,
@@ -146,17 +146,67 @@ test('buildSimulatedAgentSteps reflects selected destination and departure witho
   assert.match(steps[3].description, /Jammu/)
 })
 
-test('fetchDestinationMedia retrieves relevant Wikimedia photos for arbitrary worldwide cities', async () => {
-  const targets = ['New Delhi', 'Mumbai', 'London', 'Paris', 'Dubai']
-  for (const city of targets) {
-    const media = await fetchDestinationMedia(city)
-    assert.equal(media.status, 'ready', `Expected Wikimedia photo for ${city}`)
+test('fetchDestinationMedia retrieves relevant Wikimedia photos using mocked API response', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        query: {
+          pages: {
+            1: {
+              title: 'London',
+              pageimage: 'London_skyline.jpg',
+              fullurl: 'https://en.wikipedia.org/wiki/London',
+              thumbnail: {
+                source: 'https://upload.wikimedia.org/london-thumb.jpg',
+                width: 1280,
+                height: 720,
+              },
+            },
+          },
+        },
+      }),
+      { status: 200, headers: { 'Content-Type': 'application/json' } },
+    )
+
+  try {
+    const media = await fetchDestinationMedia('London')
+    assert.equal(media.status, 'ready')
     assert.equal(media.sourceType, 'wikimedia')
-    assert.ok(media.image.startsWith('https://'), `Valid URL for ${city}`)
-    assert.ok(media.attribution?.license, `Attribution license for ${city}`)
+    assert.ok(media.image.startsWith('https://'))
+    assert.ok(media.attribution?.license)
     assert.doesNotMatch(media.image, /\.svg(\?|$)/i)
+  } finally {
+    globalThis.fetch = originalFetch
   }
 })
+
+test('fetchDestinationMedia falls back gracefully when Wikimedia image is unavailable', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify({ query: { pages: {} } }), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    })
+
+  try {
+    const media = await fetchDestinationMedia('UnmappedTestCity999')
+    assert.equal(media.status, 'placeholder')
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test(
+  'fetchDestinationMedia live Wikimedia smoke test',
+  { skip: process.env.RUN_LIVE_WIKIMEDIA_SMOKE !== 'true' },
+  async () => {
+    const media = await fetchDestinationMedia('Paris')
+    assert.equal(media.status, 'ready')
+    assert.equal(media.sourceType, 'wikimedia')
+    assert.ok(media.image.startsWith('https://'))
+  },
+)
 
 test('buildPlannerWorkflowSteps reflects real backend stages without claiming live weather', () => {
   const startDate = addDaysISO(getTodayISO(), 7)

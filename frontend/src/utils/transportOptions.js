@@ -279,6 +279,25 @@ function roundTo50(value) {
  * Computes sorted (budget -> premium) estimated return-journey fare cards
  * for the selected transport tab, adapting to route distance and traveller count.
  */
+export const OFFICIAL_BOOKING_LINKS = {
+  Train: {
+    url: 'https://www.irctc.co.in/nget/train-search',
+    label: 'Check on IRCTC',
+  },
+  Bus: {
+    url: 'https://www.redbus.in/',
+    label: 'Check on redBus',
+  },
+  Cab: {
+    url: 'https://www.savaari.com/',
+    label: 'Check on Savaari',
+  },
+  Flight: {
+    url: 'https://www.skyscanner.co.in/',
+    label: 'Check Flights',
+  },
+}
+
 export function buildTransportFareCards({
   tabId = 'Train',
   distanceKm = 550,
@@ -325,6 +344,8 @@ export function buildTransportFareCards({
           vehiclesNeeded > 1
             ? `Per vehicle · Return (${vehiclesNeeded} vehicles)`
             : 'Per vehicle · Return',
+        officialBookingUrl: OFFICIAL_BOOKING_LINKS[tabMeta.id]?.url || '',
+        bookingProviderLabel: OFFICIAL_BOOKING_LINKS[tabMeta.id]?.label || '',
       }
     }
 
@@ -345,6 +366,8 @@ export function buildTransportFareCards({
       unitPriceLabel: `Est. ${formatINR(unitMin)} – ${formatINR(unitMax)}`,
       totalPriceLabel: `Est. ${formatINR(totalMin)} – ${formatINR(totalMax)}`,
       pricingBasisLabel: 'Per person · Return',
+      officialBookingUrl: OFFICIAL_BOOKING_LINKS[tabMeta.id]?.url || '',
+      bookingProviderLabel: OFFICIAL_BOOKING_LINKS[tabMeta.id]?.label || '',
     }
   })
 }
